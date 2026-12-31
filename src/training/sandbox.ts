@@ -307,6 +307,21 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
     return kit.id;
   }
 
+  /**
+   * Re-tune the kit bot's difficulty (the Adaptive preset).
+   *
+   * Only the profile changes — the loadout and the strategy are untouched, so the adaptation can
+   * never secretly upgrade the bot's gear.
+   */
+  adjustKitDifficulty(level: number): string | null {
+    if (!this.kitBot) return null;
+    const ladder = ['beginner', 'casual', 'intermediate', 'advanced', 'expert'];
+    const index = Math.max(0, Math.min(ladder.length - 1, Math.round(level) - 1));
+    this.kitBot.setDifficulty(ladder[index]);
+    this.trainer.brain.setProfile(this.kitBot.profile);
+    return ladder[index];
+  }
+
   /** Kit currently driving the trainer. */
   get kitId(): string | null {
     return this.kitBot?.kit.id ?? null;

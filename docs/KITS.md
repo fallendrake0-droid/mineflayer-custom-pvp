@@ -598,7 +598,7 @@ and asserted in `test/kits.test.ts`.
 | Advanced | 4 | Tight spacing, crit timing, shield awareness. |
 | Expert | 5 | Near-human optimum: fast reactions, few whiffs. |
 | Master | 5 | Expert timing with perfect kit usage and no wasted consumables. |
-| Adaptive | 3 | Starts at intermediate and tracks the player's results. |
+| Adaptive | 3 | Starts at intermediate; after each session a score ≥ 70 raises the level and a failure or a score < 35 lowers it. Only the bot's timing changes — the loadout is fixed for the whole selection (`dashboard().bot.adaptive`). |
 
 ### Personalities
 
@@ -742,7 +742,7 @@ limitations, a `Select kit` button, a `Stage in arena` button (disabled offline,
 ```
 npm run typecheck
 npm run lint
-npm test                  # 281 tests, 34 suites
+npm test                  # 282 tests, 34 suites
 npm run world:validate    # 14/14 checks, 2018 commands, 92 command blocks
 npm run world:build       # regenerates artifacts/empire-pvp-academy.zip
 node lib/training/cli.js kits

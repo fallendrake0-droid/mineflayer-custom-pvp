@@ -155,6 +155,8 @@ export interface DashboardState {
     personalities: Array<{ id: string; name: string; description: string }>;
     difficulties: Array<{ id: string; name: string; level: number; description: string; adaptive?: boolean }>;
     kits: ReturnType<KitRegistry['summary']>;
+    /** Adaptive kit difficulty state. */
+    adaptive: { enabled: boolean; level: number };
   };
   settings: TrainingProfile['settings'];
   simulated: boolean;
@@ -204,6 +206,9 @@ export class PvpTrainer {
   private active: ActiveSession | null = null;
   private lastResult: SessionResult | null = null;
   private kitSelection: string | null = null;
+  /** Adaptive kit difficulty: current numeric level (1-5) and whether adaptation is on. */
+  private kitAdaptive = false;
+  private kitLevel: DifficultyLevel = 3;
   private personalitySelection = 'tactical';
   private kitProblemText: string | null = null;
   private lastOutcome: RecordOutcome | null = null;
@@ -288,10 +293,16 @@ export class PvpTrainer {
     this.kitSelection = choice.kit.id;
     this.personalitySelection = personality ?? this.personalitySelection;
     this.kitProblemText = null;
+    const preset = difficulty ?? this.options.kitDifficulty;
+    this.kitAdaptive = preset === 'adaptive';
+    if (preset && preset !== 'adaptive') {
+      const level = KIT_DIFFICULTIES.find((entry) => entry.id === preset)?.level;
+      if (level) this.kitLevel = level;
+    }
     if (this.simulated) {
       this.ensureArena().useKit(choice.kit.id, {
         personality: this.personalitySelection,
-        difficulty: difficulty ?? this.options.kitDifficulty,
+        difficulty: this.kitAdaptive ? undefined : preset,
         registry: this.kits,
       });
     }
@@ -479,6 +490,13 @@ export class PvpTrainer {
 
   private finishSession(result: SessionResult): void {
     this.lastResult = result;
+    // Adaptive preset: pass raises the level, fail lowers it. Only the bot's timing changes — the
+    // loadout is fixed for the lifetime of the selection.
+    if (this.kitAdaptive && this.kitSelection) {
+      if (result.status === 'completed' && result.score >= 70) this.kitLevel = Math.min(5, this.kitLevel + 1) as DifficultyLevel;
+      else if (result.status === 'failed' || result.score < 35) this.kitLevel = Math.max(1, this.kitLevel - 1) as DifficultyLevel;
+      this.arena?.adjustKitDifficulty(this.kitLevel);
+    }
     this.lastOutcome = recordSession(
       this.store.data,
       result,
@@ -604,6 +622,7 @@ export class PvpTrainer {
           adaptive: entry.adaptive,
         })),
         kits: this.kitSummary(),
+        adaptive: { enabled: this.kitAdaptive, level: this.kitLevel },
       },
       settings: { ...profile.settings },
       simulated: this.simulated,

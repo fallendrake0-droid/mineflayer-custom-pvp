@@ -227,9 +227,9 @@ export interface KitBotDecision {
  */
 export class KitBot {
   readonly kit: KitDefinition;
-  readonly profile: OpponentProfile;
+  profile: OpponentProfile;
   readonly personality: KitPersonality;
-  readonly difficulty: KitDifficulty;
+  difficulty: KitDifficulty;
   readonly strategy: KitStrategy;
   readonly hotbar: Array<KitHotbarEntry | null>;
   private readonly brain: OpponentBrain;
@@ -316,6 +316,17 @@ export class KitBot {
     if (typeof action?.yaw === 'number') intent.aimYaw = action.yaw;
     if (typeof action?.pitch === 'number') intent.aimPitch = action.pitch;
     return { intent, action, tick: this.tickCount };
+  }
+
+  /**
+   * Change the difficulty mid-run (used by the Adaptive preset).
+   *
+   * Only the profile is recomposed: the loadout, the strategy and the seed stay exactly as they are.
+   */
+  setDifficulty(difficultyId: string): void {
+    this.difficulty = difficultyById(difficultyId);
+    this.profile = composeProfile(this.personality.id, this.difficulty.id);
+    this.brain.setProfile(this.profile);
   }
 
   /** One-line description for the dashboard. */

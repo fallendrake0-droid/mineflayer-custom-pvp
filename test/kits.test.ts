@@ -569,6 +569,26 @@ describe('kits: sandbox and trainer integration', () => {
     }
   });
 
+  it('adapts the kit difficulty from session results without touching the loadout', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kits-adaptive-'));
+    try {
+      const store = new TrainingStore({ file: join(dir, 'training.json') });
+      const trainer = new PvpTrainer({ store, kitId: 'netheriteSword', kitDifficulty: 'adaptive' });
+      const before = trainer.dashboard().bot;
+      assert.equal(before.adaptive.enabled, true);
+      assert.equal(before.adaptive.level, 3);
+      const loadoutBefore = before.kitDetail?.hotbar.join('|');
+      trainer.start({ drillId: 'combo', durationTicks: 120 });
+      trainer.advance(120);
+      const after = trainer.dashboard().bot;
+      assert.ok(after.adaptive.level >= 3, `level ${after.adaptive.level}`);
+      assert.equal(after.kitDetail?.hotbar.join('|'), loadoutBefore, 'adaptation must not change gear');
+      assert.equal(after.kits.length, 19);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps the generic brain available for a bot without a kit', () => {
     const brain = new OpponentBrain({ ...composeProfile('tactical', 'advanced') });
     const intent = brain.think({
