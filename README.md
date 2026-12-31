@@ -65,11 +65,18 @@ number is measured from *your* play (swings, hits, damage, distance, equipment, 
   trends, 15 achievements — stored as one atomic JSON file (no database dependency).
 - **Two modes** — an offline sandbox with a simulated learner (results flagged `simulated`), or a real
   server where the bot trains *you*.
+- **Kit library** — 19 validated loadouts (mace, crystal, anchor, pot, UHC, sword, axe, shield, bow,
+  crossbow, trident, elytra, SMP, beginner/advanced/custom) that the bots actually fight with: a mace
+  bot jumps and smashes, a potion bot heals away from you, a bow bot leads its shots. 7 difficulties ×
+  8 personalities per kit, plus 19 in-world kit stations. Details: **[docs/KITS.md](docs/KITS.md)**.
 
 ```bash
 npm run build && npm run trainer     # dashboard on http://localhost:8699
 node examples/trainer-sandbox.js aim 2
 node lib/training/cli.js live --host localhost --username TrainerBot --student YourIGN
+node lib/training/cli.js kits                                  # every kit, loadout and limitation
+node lib/training/cli.js live --host localhost --username TrainerBot --student YourIGN \
+     --kit netheriteAxe --personality aggressive --kitDifficulty expert --stage
 ```
 
 ```ts
@@ -92,14 +99,16 @@ npm run world:validate   # 14 static checks against the 26.1 registries
 npm run world:report     # regenerate docs/MAP-COMMAND-VALIDATION.md
 ```
 
-The zip contains a void superflat world with a hub (spawn `0 64 4`) and **17 arenas** on a 232-block
-ring: beginner, aim & tracking, shielding, shield breaking, combos, spacing & reach, W-tap, strafing,
+The zip contains a void superflat world with a hub (spawn `0 64 4`, radius 44) and **17 arenas** on a
+232-block ring: beginner, aim & tracking, shielding, shield breaking, combos, spacing & reach, W-tap, strafing,
 critical hits, projectiles, minecart, clutch, bot arena, reaction, hotbar, advanced and the final exam.
 Each arena has its own colour identity, a teleport-back pad, a kit station, a reset button, instruction
 displays and training dummies.
 
-* **71 command blocks**, all impulse and pressure-plate/button triggered — zero always-active blocks.
-* **9 kits** (`/function empire:kit/<kit>`), 12 scoreboards, 76 functions, 2 advancement sensors.
+* **92 command blocks**, all impulse and pressure-plate/button triggered — zero always-active blocks.
+* **19 kits** (`/function empire:kit/<kit>`) plus 7 legacy aliases, **19 kit stations** on an inner hub
+  ring plus refill/return pads, 13 scoreboards, 114 functions, 2 advancement sensors. See
+  **[docs/KITS.md](docs/KITS.md)**.
 * Every block, item, entity, effect, enchantment, gamerule and scoreboard criterion is looked up in
   `minecraft-data` 26.1 before it is written; an unknown id aborts the build.
 * Every command block is listed with coordinates, activation mode, command, expected result and trigger
@@ -107,7 +116,8 @@ displays and training dummies.
   what could not be verified without a live client.
 
 Installation: **[docs/INSTALL-WORLD.md](docs/INSTALL-WORLD.md)** · world reference:
-**[docs/WORLD.md](docs/WORLD.md)** · audit and limits: **[docs/AUDIT-26.1.md](docs/AUDIT-26.1.md)**.
+**[docs/WORLD.md](docs/WORLD.md)** · kits, bots and strategies: **[docs/KITS.md](docs/KITS.md)** ·
+audit and limits: **[docs/AUDIT-26.1.md](docs/AUDIT-26.1.md)**.
 
 The dashboard's **World controls** page drives the same functions over a live server connection
 (`POST /api/world`); offline it refuses with `409` instead of pretending a command ran.

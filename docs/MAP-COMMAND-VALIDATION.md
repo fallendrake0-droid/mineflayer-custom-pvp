@@ -7,7 +7,7 @@ Generated from the build data at package time. Every row below exists in the wor
 data pack format 101.1 (`min_format`/`max_format`).
 
 **Static validation result:** 14 checks passed, 0 failed, 0 warnings,
-71 command blocks checked, 137,030 voxels modelled
+92 command blocks checked, 150,232 voxels modelled
 from the same layout code that writes the world.
 
 ## Registries used
@@ -27,20 +27,20 @@ looked up in these registries; an unknown id aborts the build instead of shippin
 
 | Check | Status | Detail |
 | --- | --- | --- |
-| command syntax + registry ids | ✅ pass | 1523 commands validated against Minecraft 26.1 registries |
-| function references | ✅ pass | all 76 functions resolve |
+| command syntax + registry ids | ✅ pass | 2018 commands validated against Minecraft 26.1 registries |
+| function references | ✅ pass | all 114 functions resolve |
 | pack.mcmeta | ✅ pass | min_format [101,1], max_format 101 (data pack format 101.1) |
 | load tag | ✅ pass | values: empire:load (plural "functions" directories are ignored by 1.21+ loaders) |
 | advancement rewards | ✅ pass | 2 advancements, all reward functions exist |
-| scoreboard objectives | ✅ pass | 12 objectives declared before use |
+| scoreboard objectives | ✅ pass | 13 objectives declared before use |
 | teleport destinations | ✅ pass | every absolute tp target has a floor and two free blocks above |
 | reset safety | ✅ pass | every /kill targets empire tags or non-living projectiles inside a positioned arena |
 | arena separation | ✅ pass | 17 arenas + hub, no overlap (minimum gap 16 blocks) |
-| command block triggers | ✅ pass | 71 command blocks each have a pressure plate or button |
+| command block triggers | ✅ pass | 92 command blocks each have a pressure plate or button |
 | command block activation | ✅ pass | no always-active command blocks: nothing runs every tick |
 | level.dat | ✅ pass | parses as gzipped NBT with DataVersion 4786 |
 | arena spawns | ✅ pass | all 17 arena entrances stand on the floor at y=64 |
-| datapack layout | ✅ pass | 80 files under data/ plus pack.mcmeta |
+| datapack layout | ✅ pass | 118 files under data/ plus pack.mcmeta |
 
 ## Command blocks
 
@@ -49,23 +49,44 @@ and the static validation status.
 
 | Arena | Position (x y z) | Block | Activation | Conditional | Command | Expected result | Trigger | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| hub | 0 63 -22 | `impulse_command_block` | needs redstone | no | `execute as @a[x=0,y=64,z=-22,distance=..1.2] at @s run tp @s 0 64 -217 0 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 8 63 -21 | `impulse_command_block` | needs redstone | no | `execute as @a[x=8,y=64,z=-21,distance=..1.2] at @s run tp @s 84 64 -199 339 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 15 63 -16 | `impulse_command_block` | needs redstone | no | `execute as @a[x=15,y=64,z=-16,distance=..1.2] at @s run tp @s 156 64 -156 318 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 20 63 -10 | `impulse_command_block` | needs redstone | no | `execute as @a[x=20,y=64,z=-10,distance=..1.2] at @s run tp @s 193 64 -103 296 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 22 63 -2 | `impulse_command_block` | needs redstone | no | `execute as @a[x=22,y=64,z=-2,distance=..1.2] at @s run tp @s 212 64 -21 275 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 21 63 6 | `impulse_command_block` | needs redstone | no | `execute as @a[x=21,y=64,z=6,distance=..1.2] at @s run tp @s 208 64 63 254 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 18 63 13 | `impulse_command_block` | needs redstone | no | `execute as @a[x=18,y=64,z=13,distance=..1.2] at @s run tp @s 170 64 140 233 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 12 63 19 | `impulse_command_block` | needs redstone | no | `execute as @a[x=12,y=64,z=19,distance=..1.2] at @s run tp @s 122 64 178 212 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | 4 63 22 | `impulse_command_block` | needs redstone | no | `execute as @a[x=4,y=64,z=22,distance=..1.2] at @s run tp @s 43 64 215 191 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -4 63 22 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-4,y=64,z=22,distance=..1.2] at @s run tp @s -43 64 207 169 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -12 63 19 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-12,y=64,z=19,distance=..1.2] at @s run tp @s -122 64 176 148 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -18 63 13 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-18,y=64,z=13,distance=..1.2] at @s run tp @s -166 64 140 127 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -21 63 6 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-21,y=64,z=6,distance=..1.2] at @s run tp @s -198 64 63 106 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -22 63 -2 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-22,y=64,z=-2,distance=..1.2] at @s run tp @s -218 64 -21 85 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -20 63 -10 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-20,y=64,z=-10,distance=..1.2] at @s run tp @s -195 64 -103 64 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -15 63 -16 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-15,y=64,z=-16,distance=..1.2] at @s run tp @s -156 64 -150 42 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
-| hub | -8 63 -21 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-8,y=64,z=-21,distance=..1.2] at @s run tp @s -84 64 -193 21 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 0 63 -34 | `impulse_command_block` | needs redstone | no | `execute as @a[x=0,y=64,z=-34,distance=..1.2] at @s run tp @s 0 64 -217 0 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 12 63 -32 | `impulse_command_block` | needs redstone | no | `execute as @a[x=12,y=64,z=-32,distance=..1.2] at @s run tp @s 84 64 -199 339 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 23 63 -25 | `impulse_command_block` | needs redstone | no | `execute as @a[x=23,y=64,z=-25,distance=..1.2] at @s run tp @s 156 64 -156 318 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 30 63 -15 | `impulse_command_block` | needs redstone | no | `execute as @a[x=30,y=64,z=-15,distance=..1.2] at @s run tp @s 193 64 -103 296 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 34 63 -3 | `impulse_command_block` | needs redstone | no | `execute as @a[x=34,y=64,z=-3,distance=..1.2] at @s run tp @s 212 64 -21 275 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 33 63 9 | `impulse_command_block` | needs redstone | no | `execute as @a[x=33,y=64,z=9,distance=..1.2] at @s run tp @s 208 64 63 254 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 27 63 20 | `impulse_command_block` | needs redstone | no | `execute as @a[x=27,y=64,z=20,distance=..1.2] at @s run tp @s 170 64 140 233 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 18 63 29 | `impulse_command_block` | needs redstone | no | `execute as @a[x=18,y=64,z=29,distance=..1.2] at @s run tp @s 122 64 178 212 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 6 63 33 | `impulse_command_block` | needs redstone | no | `execute as @a[x=6,y=64,z=33,distance=..1.2] at @s run tp @s 43 64 215 191 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -6 63 33 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-6,y=64,z=33,distance=..1.2] at @s run tp @s -43 64 207 169 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -18 63 29 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-18,y=64,z=29,distance=..1.2] at @s run tp @s -122 64 176 148 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -27 63 20 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-27,y=64,z=20,distance=..1.2] at @s run tp @s -166 64 140 127 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -33 63 9 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-33,y=64,z=9,distance=..1.2] at @s run tp @s -198 64 63 106 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -34 63 -3 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-34,y=64,z=-3,distance=..1.2] at @s run tp @s -218 64 -21 85 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -30 63 -15 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-30,y=64,z=-15,distance=..1.2] at @s run tp @s -195 64 -103 64 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -23 63 -25 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-23,y=64,z=-25,distance=..1.2] at @s run tp @s -156 64 -150 42 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | -12 63 -32 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-12,y=64,z=-32,distance=..1.2] at @s run tp @s -84 64 -193 21 0` | Teleports the triggering player to the arena entrance | pressure plate on the hub pad | static ✅ |
+| hub | 0 63 -20 | `impulse_command_block` | needs redstone | no | `execute as @a[x=0,y=64,z=-20,distance=..1.2] run function empire:station/netheriteMace` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 6 63 -19 | `impulse_command_block` | needs redstone | no | `execute as @a[x=6,y=64,z=-19,distance=..1.2] run function empire:station/mace` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 12 63 -16 | `impulse_command_block` | needs redstone | no | `execute as @a[x=12,y=64,z=-16,distance=..1.2] run function empire:station/diamondSword` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 17 63 -11 | `impulse_command_block` | needs redstone | no | `execute as @a[x=17,y=64,z=-11,distance=..1.2] run function empire:station/netheriteSword` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 19 63 -5 | `impulse_command_block` | needs redstone | no | `execute as @a[x=19,y=64,z=-5,distance=..1.2] run function empire:station/netheriteAxe` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 20 63 2 | `impulse_command_block` | needs redstone | no | `execute as @a[x=20,y=64,z=2,distance=..1.2] run function empire:station/crystal` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 18 63 8 | `impulse_command_block` | needs redstone | no | `execute as @a[x=18,y=64,z=8,distance=..1.2] run function empire:station/anchor` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 15 63 14 | `impulse_command_block` | needs redstone | no | `execute as @a[x=15,y=64,z=14,distance=..1.2] run function empire:station/uhc` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 10 63 18 | `impulse_command_block` | needs redstone | no | `execute as @a[x=10,y=64,z=18,distance=..1.2] run function empire:station/pot` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 3 63 20 | `impulse_command_block` | needs redstone | no | `execute as @a[x=3,y=64,z=20,distance=..1.2] run function empire:station/smp` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -3 63 20 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-3,y=64,z=20,distance=..1.2] run function empire:station/shield` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -10 63 18 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-10,y=64,z=18,distance=..1.2] run function empire:station/bow` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -15 63 14 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-15,y=64,z=14,distance=..1.2] run function empire:station/crossbow` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -18 63 8 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-18,y=64,z=8,distance=..1.2] run function empire:station/trident` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -20 63 2 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-20,y=64,z=2,distance=..1.2] run function empire:station/elytra` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -19 63 -5 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-19,y=64,z=-5,distance=..1.2] run function empire:station/noArmour` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -17 63 -11 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-17,y=64,z=-11,distance=..1.2] run function empire:station/beginner` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -12 63 -16 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-12,y=64,z=-16,distance=..1.2] run function empire:station/advanced` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | -6 63 -19 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-6,y=64,z=-19,distance=..1.2] run function empire:station/custom` | Runs its function; verified statically only | pressure plate on the kit station | static ✅ |
+| hub | 8 63 0 | `impulse_command_block` | needs redstone | no | `execute as @a[x=8,y=64,z=0,distance=..1.2] run function empire:station/refill` | Runs its function; verified statically only | pressure plate at 8 63 0 | static ✅ |
+| hub | -8 63 0 | `impulse_command_block` | needs redstone | no | `execute as @a[x=-8,y=64,z=0,distance=..1.2] run function empire:station/return` | Runs its function; verified statically only | pressure plate at -8 63 0 | static ✅ |
 | hub | 6 63 6 | `impulse_command_block` | needs redstone | no | `execute as @a[x=6,y=64,z=6,distance=..1.2] run function empire:build/verify` | Prints the build verification result in chat | pressure plate at 6 63 6 | static ✅ |
 | beginner | 0 63 -215 | `impulse_command_block` | needs redstone | no | `execute as @a[x=0,y=64,z=-215,distance=..1.2] at @s run function empire:tp/hub` | Teleports the triggering player to the academy hub (0 64 4) | pressure plate on the pad | static ✅ |
 | beginner | 5 64 -213 | `impulse_command_block` | needs redstone | no | `execute as @a[x=5,y=64,z=-213,distance=..4] run function empire:kit/starter` | Clears the inventory and hands out the starter kit | stone button attached to the kit block at 5 64 -213 | static ✅ |
@@ -147,15 +168,32 @@ empire:build/verify
 empire:exam/end
 empire:exam/start
 empire:exam/tick
+empire:kit/advanced
+empire:kit/anchor
 empire:kit/axe
+empire:kit/beginner
 empire:kit/bow
 empire:kit/cart
 empire:kit/clutch
+empire:kit/crossbow
+empire:kit/crystal
+empire:kit/custom
+empire:kit/diamondSword
+empire:kit/elytra
 empire:kit/exam
 empire:kit/full
+empire:kit/mace
+empire:kit/netheriteAxe
+empire:kit/netheriteMace
+empire:kit/netheriteSword
+empire:kit/noArmour
+empire:kit/pot
 empire:kit/shield
+empire:kit/smp
 empire:kit/starter
 empire:kit/sword
+empire:kit/trident
+empire:kit/uhc
 empire:load
 empire:reaction/hit
 empire:reaction/miss
@@ -182,6 +220,27 @@ empire:reset/wtap
 empire:score/hit
 empire:score/init
 empire:score/kill
+empire:station/advanced
+empire:station/anchor
+empire:station/beginner
+empire:station/bow
+empire:station/crossbow
+empire:station/crystal
+empire:station/custom
+empire:station/diamondSword
+empire:station/elytra
+empire:station/mace
+empire:station/netheriteAxe
+empire:station/netheriteMace
+empire:station/netheriteSword
+empire:station/noArmour
+empire:station/pot
+empire:station/refill
+empire:station/return
+empire:station/shield
+empire:station/smp
+empire:station/trident
+empire:station/uhc
 empire:tp/advanced
 empire:tp/aim
 empire:tp/beginner
@@ -213,7 +272,7 @@ test suite asserts that the load tag, advancement rewards and command blocks all
    text components are valid JSON.
 2. **Function graph** — load tag → `empire:load` → build/score/verify; advancement rewards → `empire:score/*`;
    command blocks → kits, resets, teleports, reaction and exam.
-3. **Voxel model** — the arena layout is rebuilt in memory (137,030 blocks) and every absolute
+3. **Voxel model** — the arena layout is rebuilt in memory (150,232 blocks) and every absolute
    teleport is checked to have a solid floor, a free destination and head room.
 4. **Trigger attachment** — every command block has a pressure plate directly above it or a button on one of its
    four sides, so it cannot be orphaned.

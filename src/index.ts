@@ -236,6 +236,7 @@ export {
 export type { ProjectilePhysics, ShotSolution, TargetBox } from "./combat/projectile";
 
 // Misc
+export * from "./kits";
 export { attack } from "./util/customAttack";
 export { Shot };
 

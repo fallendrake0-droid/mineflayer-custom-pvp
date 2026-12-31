@@ -7,6 +7,7 @@ import { listDrills } from './drills';
 import { DIFFICULTY_LABELS, clampDifficulty } from './types';
 import { connect } from 'node:net';
 import { WorldControl, mineflayerWorldSink } from './world';
+import { defaultKits } from '../kits/registry';
 
 interface ParsedArgs {
   command: string;
@@ -122,7 +123,13 @@ async function runLive(flags: Record<string, string | boolean>): Promise<void> {
     auth: (str(flags.auth) as 'offline' | 'microsoft' | undefined) ?? 'offline',
     version: version && version !== 'auto' ? version : undefined,
   });
-  const setup = createLiveTraining(bot, { student, profileId: str(flags.profile) ?? 'intermediate' });
+  const setup = createLiveTraining(bot, {
+    student,
+    profileId: str(flags.profile) ?? 'intermediate',
+    kitId: str(flags.kit) ?? undefined,
+    personality: str(flags.personality) ?? undefined,
+    kitDifficulty: str(flags.kitDifficulty) ?? undefined,
+  });
   // The bot doubles as the world-command sink: it must be operator for /function to be accepted.
   // `--no-world` detaches it (useful on servers where the bot has no permissions).
   const world =
@@ -150,6 +157,9 @@ async function runLive(flags: Record<string, string | boolean>): Promise<void> {
     },
     world,
     stageArena: flags.stage === true,
+    kitId: str(flags.kit) ?? undefined,
+    personality: str(flags.personality) ?? undefined,
+    kitDifficulty: str(flags.kitDifficulty) ?? undefined,
     onFinish: (result) => {
       console.log(
         `[${result.drillId}] ${result.status} score ${result.score.toFixed(1)} ` +
@@ -187,6 +197,27 @@ function printDrills(): void {
   }
 }
 
+function printKits(): void {
+  const registry = defaultKits();
+  console.log(`Kit catalogue (${registry.list().length} kits, source: ${registry.source})`);
+  for (const kit of registry.summary()) {
+    const stars = '★★★★★'.slice(0, kit.difficulty) + '☆☆☆☆☆'.slice(0, 5 - kit.difficulty);
+    console.log(`${kit.id.padEnd(16)} ${stars}  ${kit.category}`);
+    console.log(`  ${kit.description}`);
+    console.log(`  armour: ${kit.armour.join('; ') || 'none'}`);
+    console.log(`  offhand: ${kit.offhand ?? '—'}`);
+    console.log(`  hotbar: ${kit.hotbar.join(' | ') || '—'}`);
+    console.log(`  arenas: ${kit.arenas.join(', ') || 'none'} · drills: ${kit.drills.join(', ') || 'none'}`);
+    if (kit.limitations) console.log(`  limitation: ${kit.limitations}`);
+  }
+  const problems = registry.problems();
+  if (problems.length) {
+    console.log('');
+    console.log(`${problems.length} kit problem(s):`);
+    for (const issue of problems) console.log(`  [${issue.severity}] ${issue.kitId}: ${issue.message}`);
+  }
+}
+
 function printSummary(flags: Record<string, string | boolean>): void {
   const store = new TrainingStore({ file: str(flags.store) });
   const trainer = new PvpTrainer({ store });
@@ -214,6 +245,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     case 'drills':
       printDrills();
       break;
+    case 'kits':
+      printKits();
+      break;
     case 'summary':
       printSummary(flags);
       break;
@@ -224,11 +258,15 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
       console.log('  live --username <bot> --student <player> [--host 127.0.0.1] [--port 25565]');
       console.log('       [--auth offline|microsoft] [--version 26.1] [--profile intermediate] [--difficulty 1-5]');
       console.log('       [--minecart] [--terrain] [--stage] [--no-world] [--dashboard] [--dashPort 8699]');
+      console.log('       [--kit netheriteMace] [--personality aggressive] [--kitDifficulty expert]');
+      console.log('  kits                       list every kit, its loadout and its limitations');
       console.log('  drills | summary [--store file]');
       console.log('');
       console.log('--stage    before each live session: teleport the student into the matching arena,');
       console.log('           reset it and hand out its kit (needs an operator bot on the map server)');
       console.log('--no-world detach the world bridge entirely (no chat commands are sent)');
+      console.log('--kit      kit the bot fights with (see: kits); --personality and --kitDifficulty pick');
+      console.log('           the bot\'s style and timing; neither changes damage or gear');
       console.log('');
       console.log('Singleplayer world (Open to LAN, Allow Cheats):');
       console.log('  node lib/training/cli.js live --host 127.0.0.1 --port <LAN port> --username TrainerBot \\');

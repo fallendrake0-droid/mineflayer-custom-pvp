@@ -1,4 +1,6 @@
 import { TypedNumber, snbt, textComponent, b, i } from './snbt';
+import { listKits } from '../kits/catalog';
+import { KitCategory } from '../kits/types';
 
 /**
  * The EMPIRE PvP Academy layout.
@@ -13,7 +15,11 @@ import { TypedNumber, snbt, textComponent, b, i } from './snbt';
 
 export const GROUND_Y = 63;
 export const RING_RADIUS = 232;
-const HUB_RADIUS = 30;
+const HUB_RADIUS = 44;
+/** Radius of the ring of arena teleport pads in the hub. */
+export const HUB_PAD_RADIUS = 34;
+/** Radius of the ring of kit stations in the hub. */
+export const KIT_RING_RADIUS = 20;
 
 /**
  * Optional world offset. The whole academy (hub, arenas, every command) moves with it, so the package
@@ -871,8 +877,8 @@ function buildHubLocal(): { fills: FillOp[]; blocks: BlockOp[]; commandBlocks: C
   // One pad per arena, arranged on a smaller ring so they never touch.
   SITES.forEach((site) => {
     const angle = -Math.PI / 2 + (site.index * 2 * Math.PI) / SITES.length;
-    const px = Math.round(Math.cos(angle) * 22);
-    const pz = Math.round(Math.sin(angle) * 22);
+    const px = Math.round(Math.cos(angle) * HUB_PAD_RADIUS);
+    const pz = Math.round(Math.sin(angle) * HUB_PAD_RADIUS);
     fills.push(fill([px - 1, y, pz - 1], [px + 1, y, pz + 1], `minecraft:${site.theme.colour}`));
     blocks.push(block(px, y + 1, pz, 'minecraft:stone_pressure_plate'));
     blocks.push(block(px, y + 1, pz - 2, `minecraft:${site.theme.light}`));
@@ -899,6 +905,87 @@ function buildHubLocal(): { fills: FillOp[]; blocks: BlockOp[]; commandBlocks: C
       note: `teleports to ${site.name}`,
     });
   });
+
+  // ---- kit selection hub ---------------------------------------------------------------------
+  // One station per catalogue kit on an inner ring: pad → pressure plate → command block →
+  // `empire:station/<kit>`, which resets the kit's arena, teleports there and hands out the loadout.
+  const kitColours: Record<KitCategory, string> = {
+    mace: 'minecraft:copper_block',
+    sword: 'minecraft:iron_block',
+    axe: 'minecraft:weathered_copper',
+    crystal: 'minecraft:amethyst_block',
+    anchor: 'minecraft:respawn_anchor',
+    uhc: 'minecraft:granite',
+    pot: 'minecraft:purple_concrete',
+    smp: 'minecraft:emerald_block',
+    shield: 'minecraft:iron_block',
+    bow: 'minecraft:oak_planks',
+    crossbow: 'minecraft:dark_oak_planks',
+    trident: 'minecraft:prismarine_bricks',
+    elytra: 'minecraft:white_concrete',
+    none: 'minecraft:red_concrete',
+    custom: 'minecraft:barrel',
+  };
+  const kitRing = KIT_RING_RADIUS;
+  const kitList = listKits();
+  kitList.forEach((kit, index) => {
+    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / kitList.length;
+    const px = Math.round(Math.cos(angle) * kitRing);
+    const pz = Math.round(Math.sin(angle) * kitRing);
+    const colour = kitColours[kit.category] ?? 'minecraft:iron_block';
+    fills.push(fill([px - 1, y, pz - 1], [px + 1, y, pz + 1], colour));
+    blocks.push(block(px, y + 1, pz, 'minecraft:stone_pressure_plate'));
+    blocks.push(block(px, y + 1, pz - 2, 'minecraft:sea_lantern'));
+    const stars = '★'.repeat(kit.difficulty) + '☆'.repeat(Math.max(0, 5 - kit.difficulty));
+    summons.push({
+      entity: 'minecraft:text_display',
+      x: px,
+      y: y + 2.4,
+      z: pz,
+      nbt: textDisplay(`${kit.name} ${stars}\n${kit.arenas[0] ? `arena: ${kit.arenas[0]}` : ''} · ${kit.category}`, '#ffd700', 0.5),
+      tag: `empire_kit_${kit.id}`,
+    });
+    commandBlocks.push({
+      x: px,
+      y,
+      z: pz,
+      kind: 'impulse',
+      command: `execute as @a[x=${px},y=${y + 1},z=${pz},distance=..1.2] run function empire:station/${kit.id}`,
+      needsRedstone: true,
+      conditional: false,
+      trigger: 'pressure plate on the kit station',
+      note: `selects ${kit.name}: reset arena, teleport, apply kit`,
+    });
+  });
+
+  // Refill and return pads beside the monument.
+  for (const pad of [
+    { x: 8, z: 0, fn: 'function empire:station/refill', label: 'REFILL KIT', light: 'minecraft:sea_lantern' },
+    { x: -8, z: 0, fn: 'function empire:station/return', label: 'RETURN TO HUB', light: 'minecraft:glowstone' },
+  ]) {
+    fills.push(fill([pad.x - 1, y, pad.z - 1], [pad.x + 1, y, pad.z + 1], 'minecraft:gold_block'));
+    blocks.push(block(pad.x, y + 1, pad.z, 'minecraft:stone_pressure_plate'));
+    blocks.push(block(pad.x, y + 1, pad.z - 2, pad.light));
+    summons.push({
+      entity: 'minecraft:text_display',
+      x: pad.x,
+      y: y + 2,
+      z: pad.z,
+      nbt: textDisplay(pad.label, '#8be9fd', 0.5),
+      tag: `empire_pad_${pad.label.split(' ')[0].toLowerCase()}`,
+    });
+    commandBlocks.push({
+      x: pad.x,
+      y,
+      z: pad.z,
+      kind: 'impulse',
+      command: `execute as @a[x=${pad.x},y=${y + 1},z=${pad.z},distance=..1.2] run ${pad.fn}`,
+      needsRedstone: true,
+      conditional: false,
+      trigger: `pressure plate at ${pad.x} ${y} ${pad.z}`,
+      note: pad.label === 'REFILL KIT' ? 're-applies the last selected kit' : 'teleports back to the hub spawn',
+    });
+  }
 
   // Operator-only maintenance pad: verify the build.
   blocks.push(block(6, y + 1, 6, 'minecraft:stone_pressure_plate'));
@@ -961,6 +1048,33 @@ function shiftHub(local: {
 export function buildHub(): { fills: FillOp[]; blocks: BlockOp[]; commandBlocks: CommandBlockOp[]; summons: SummonOp[] } {
   return shiftHub(buildHubLocal());
 }
+
+/**
+ * Where each kit station sits in the hub (local coordinates, before the world origin shift).
+ * Exported so the docs, the dashboard and the tests can point at the same pads the map builds.
+ */
+export const KIT_STATIONS: ReadonlyArray<{
+  id: string;
+  name: string;
+  index: number;
+  x: number;
+  z: number;
+  arena: string | null;
+  category: string;
+}> = Object.freeze(
+  listKits().map((kit, index) => {
+    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / listKits().length;
+    return {
+      id: kit.id,
+      name: kit.name,
+      index,
+      x: Math.round(Math.cos(angle) * KIT_RING_RADIUS) + ORIGIN.x,
+      z: Math.round(Math.sin(angle) * KIT_RING_RADIUS) + ORIGIN.z,
+      arena: kit.arenas[0] ?? null,
+      category: kit.category,
+    };
+  })
+);
 
 /** Where a player materialises when teleported into an arena. */
 export function siteSpawn(site: Site): { x: number; y: number; z: number; yaw: number } {

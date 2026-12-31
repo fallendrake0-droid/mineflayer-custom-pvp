@@ -199,6 +199,8 @@ export type Capability =
   | 'waterBucket'
   | 'blocks'
   | 'food'
+  | 'potions'
+  | 'elytra'
   | 'opponent';
 
 export interface ReactionSamples {

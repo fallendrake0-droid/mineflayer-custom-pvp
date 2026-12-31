@@ -94,13 +94,16 @@ Before this session the repository contained **no world, no data pack and no com
 generates a complete package (`npm run world:build` → `dist/empire-pvp-academy.zip`):
 
 * 17 arenas + hub, laid out on a 232-block ring around the hub, all on the same floor height (y=63).
-* 71 command blocks, impulse/chain/repeating types available, **all impulse and redstone-triggered**
+* 92 command blocks, impulse/chain/repeating types available, **all impulse and redstone-triggered**
   (zero always-active blocks, so idle tick cost is zero), each with a physical pressure plate or button.
-* 80 data pack files, 76 functions (`empire:build/*`, `empire:tp/*`, `empire:kit/*`, `empire:reset/*`,
-  `empire:reaction/*`, `empire:exam/*`, `empire:score/*`, `empire:load`), 2 advancements used as hit/kill
-  sensors, 12 scoreboard objectives.
-* 9 kits using 26.1 item ids, enchantments applied to the held item after `/give`.
-* Static validation: 14 checks, 1,540 commands, 71 command blocks, all against the 26.1 registries.
+  That is the 71 arena/hub blocks plus 19 kit stations and the refill/return pads.
+* 118 data pack files, 114 functions (`empire:build/*`, `empire:tp/*`, `empire:kit/*`, `empire:station/*`,
+  `empire:reset/*`, `empire:reaction/*`, `empire:exam/*`, `empire:score/*`, `empire:load`), 2 advancements
+  used as hit/kill sensors, 13 scoreboard objectives.
+* **19 kits** (plus 7 legacy id aliases) generated from the shared kit catalogue with armour, offhand,
+  hotbar and inventory placed by slot (`clear` + one `item replace` per slot), 26.1 item ids and
+  component syntax (`enchantments={…}`, `potion_contents={potion:…}`).
+* Static validation: 14 checks, 2,018 commands, 92 command blocks, all against the 26.1 registries.
   See `docs/MAP-COMMAND-VALIDATION.md` (generated, one row per command block).
 
 ### What the map deliberately does not do
@@ -120,10 +123,10 @@ separation is deliberate and documented in the world README shipped inside the z
 | `npm run build` | clean |
 | `npm run typecheck` | clean |
 | `npm run lint` | clean |
-| `npm test` | **224 / 224 passing**, 20 suites |
+| `npm test` | **281 / 281 passing**, 34 suites |
 | `npm pack --dry-run` | see the checklist in the final report |
 | `npm run world:validate` | 14/14 checks, 0 failures, 0 warnings |
-| `node lib/world/cli.js build` | 84 zip entries, ~64 kB, 0 failures |
+| `node lib/world/cli.js build` | 122 zip entries, ~89 kB, 0 failures |
 | `unzip -t dist/empire-pvp-academy.zip` | "No errors detected" |
 
 ---

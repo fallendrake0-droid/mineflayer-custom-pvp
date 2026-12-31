@@ -191,7 +191,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
     if (section.key === 'custom') extra = customSection();
     if (section.key === 'world') extra = worldSection();
     if (section.key === 'config') extra = configSection();
-    if (section.key === 'bot') extra = botSection();
+    if (section.key === 'bot') extra = el('div', null, [kitSection(), botSection()]);
     return el('section', { class: 'panel', id: 'sec-' + section.key }, [
       el('h2', { text: section.title }),
       section.drills.length ? summary : null,
@@ -413,6 +413,86 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
       el('div', { class: 'grid' }, arenas),
       el('h3', { text: 'Command log' }),
       log.length ? el('div', null, log) : el('p', { class: 'desc', text: 'No world commands yet.' })
+    ]);
+  }
+
+  function kitSection() {
+    var bot = state.bot || {};
+    var kits = bot.kits || [];
+    var selected = bot.kit;
+    var detail = bot.kitDetail;
+    function select(kitId, personality, difficulty) {
+      return api('/api/kit', {
+        method: 'POST',
+        body: JSON.stringify({ kitId: kitId, personality: personality, difficulty: difficulty })
+      })
+        .then(refresh)
+        .catch(function (error) { toast(error.message); refresh(); });
+    }
+    var personalityRow = el('div', { class: 'row' }, (bot.personalities || []).map(function (entry) {
+      return el('button', {
+        class: entry.id === bot.personality ? 'primary' : '',
+        text: entry.name,
+        title: entry.description,
+        onclick: function () { select(selected || kits.length ? (selected || kits[0].id) : null, entry.id, null); }
+      });
+    }));
+    var difficultyRow = el('div', { class: 'row' }, (bot.difficulties || []).map(function (entry) {
+      return el('button', {
+        text: entry.name + ' (L' + entry.level + ')',
+        title: entry.description,
+        onclick: function () { select(selected || (kits.length ? kits[0].id : null), null, entry.id); }
+      });
+    }));
+    var cards = kits.map(function (kit) {
+      var isOn = selected === kit.id;
+      var stars = '★★★★★'.slice(0, kit.difficulty) + '☆☆☆☆☆'.slice(0, 5 - kit.difficulty);
+      return el('div', { class: 'card' + (isOn ? ' live' : '') }, [
+        el('div', { class: 'row' }, [
+          el('h3', { text: kit.name }),
+          el('span', { class: 'badge' + (isOn ? ' on' : ''), text: isOn ? 'equipped' : stars })
+        ]),
+        el('div', { class: 'meta', text: kit.description }),
+        el('div', { class: 'meta', text: 'category ' + kit.category + ' · ' + kit.items + ' slots · arenas ' + (kit.arenas.join(', ') || 'none') }),
+        el('div', { class: 'meta', text: 'offhand: ' + (kit.offhand || '—') }),
+        el('div', { class: 'meta', text: 'hotbar: ' + (kit.hotbar.slice(0, 5).join(' | ') || '—') }),
+        kit.limitations ? el('div', { class: 'meta', text: 'limitation: ' + kit.limitations }) : null,
+        el('div', { class: 'row' }, [
+          el('button', {
+            class: 'primary',
+            text: isOn ? 'Re-apply kit' : 'Select kit',
+            onclick: function () { select(kit.id, null, null); }
+          }),
+          el('button', {
+            text: 'Stage in arena',
+            disabled: !(state.world && state.world.linked),
+            title: state.world && state.world.linked ? 'teleport, reset and hand out this kit' : 'needs a live server connection',
+            onclick: function () {
+              worldAction('stage', { arenaId: (kit.arenas[0] || 'bot') }).then(refresh).catch(function (error) { toast(error.message); });
+            }
+          })
+        ])
+      ]);
+    });
+    return el('div', null, [
+      el('div', { class: 'card' }, [
+        el('h3', { text: 'Kit selection' }),
+        el('div', { class: 'meta', text: selected ? 'Selected: ' + selected + ' — the bot uses this kit\'s strategy.' : 'No kit selected: the bot uses its default loadout.' }),
+        bot.kitProblem ? el('div', { class: 'meta', text: 'Problem: ' + bot.kitProblem }) : null,
+        el('div', { class: 'row' }, [
+          el('button', { text: 'Clear selection', onclick: function () { select(null, null, null); } })
+        ]),
+        el('h4', { text: 'Personality' }),
+        personalityRow,
+        el('h4', { text: 'Difficulty (never changes damage or gear)' }),
+        difficultyRow,
+        detail ? el('div', { class: 'stat-grid' }, [
+          el('div', { class: 'stat' }, [el('span', { text: 'armour' }), el('b', { text: String(detail.armour.length) + ' pieces' })]),
+          el('div', { class: 'stat' }, [el('span', { text: 'drills' }), el('b', { text: detail.drills.join(', ') || '—' })]),
+          el('div', { class: 'stat' }, [el('span', { text: 'strategy' }), el('b', { text: detail.category })])
+        ]) : null
+      ]),
+      el('div', { class: 'grid' }, cards)
     ]);
   }
 

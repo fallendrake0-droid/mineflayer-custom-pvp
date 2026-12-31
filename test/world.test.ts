@@ -118,7 +118,8 @@ describe('world: academy layout', () => {
       'final',
     ];
     assert.deepEqual(SITES.map((site) => site.id), required);
-    assert.equal(HUB.radius, 30);
+    // The hub grew to hold the 19 kit stations on an inner ring, the 17 arena pads on the outer ring.
+    assert.equal(HUB.radius, 44);
     assert.equal(RING_RADIUS, 232);
   });
 

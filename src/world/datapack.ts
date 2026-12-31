@@ -2,6 +2,8 @@ import { CommandEntry, tokenize } from './commands';
 import { Site, SiteBuild, allSites, blockId, buildHub, GROUND_Y, HUB } from './academy';
 import { b, snbt } from './snbt';
 import { DATA_PACK_FORMAT, GAMERULES, TARGET_VERSION, registrySummary } from './version';
+import { KIT_ALIASES, listKits } from '../kits/catalog';
+import { kitCommands, planKit } from '../kits/validate';
 
 /**
  * Turns the academy layout into a data pack: functions, tags, advancements and the build script.
@@ -50,63 +52,37 @@ function f(lines: string[]): string {
   return `${lines.join('\n')}\n`;
 }
 
-export const KITS: Record<string, { items: Array<{ id: string; count?: number }>; enchants?: Array<{ id: string; level: number }>; notes: string }> = {
-  starter: {
-    items: [{ id: 'stone_sword' }, { id: 'bread', count: 8 }],
-    notes: 'basic sword and food',
-  },
-  sword: {
-    items: [{ id: 'iron_sword' }, { id: 'minecraft:shield' }, { id: 'cooked_beef', count: 16 }],
-    enchants: [{ id: 'sharpness', level: 3 }, { id: 'unbreaking', level: 2 }],
-    notes: 'iron sword (sharpness III, unbreaking II), shield, food',
-  },
-  shield: {
-    items: [{ id: 'iron_sword' }, { id: 'minecraft:shield' }, { id: 'cooked_beef', count: 16 }],
-    enchants: [{ id: 'sharpness', level: 2 }],
-    notes: 'sword + shield for block-timing practice',
-  },
-  axe: {
-    items: [{ id: 'iron_axe' }, { id: 'iron_sword' }, { id: 'minecraft:shield' }, { id: 'cooked_beef', count: 16 }],
-    enchants: [{ id: 'sharpness', level: 2 }],
-    notes: 'axe for shield disabling, sword for the follow-up, shield for defence',
-  },
-  bow: {
-    items: [{ id: 'minecraft:bow' }, { id: 'minecraft:arrow', count: 64 }, { id: 'iron_sword' }, { id: 'cooked_beef', count: 8 }],
-    enchants: [{ id: 'power', level: 3 }, { id: 'punch', level: 1 }],
-    notes: 'bow (power III, punch I), 64 arrows, sword',
-  },
-  cart: {
-    items: [{ id: 'minecraft:minecart', count: 3 }, { id: 'minecraft:rail', count: 64 }, { id: 'iron_sword' }, { id: 'cooked_beef', count: 8 }],
-    notes: 'minecarts, rails and a sword for cart combat',
-  },
-  clutch: {
-    items: [{ id: 'minecraft:water_bucket' }, { id: 'oak_planks', count: 32 }, { id: 'iron_sword' }, { id: 'cooked_beef', count: 8 }],
-    notes: 'water bucket and blocks for fall saves',
-  },
-  full: {
-    items: [
-      { id: 'iron_sword' },
-      { id: 'iron_axe' },
-      { id: 'minecraft:shield' },
-      { id: 'minecraft:bow' },
-      { id: 'minecraft:arrow', count: 32 },
-      { id: 'golden_apple', count: 4 },
-    ],
-    enchants: [{ id: 'sharpness', level: 3 }],
-    notes: 'sword, axe, shield, bow, arrows, golden apples — hotbar swapping practice',
-  },
-  exam: {
-    items: [
-      { id: 'iron_sword' },
-      { id: 'minecraft:shield' },
-      { id: 'minecraft:bow' },
-      { id: 'minecraft:arrow', count: 32 },
-      { id: 'golden_apple', count: 4 },
-      { id: 'cooked_beef', count: 16 },
-    ],
-    enchants: [{ id: 'sharpness', level: 3 }],
-    notes: 'exam loadout: sword, shield, bow, arrows, apples',
-  },
+/**
+ * Kit functions, derived from the kit catalogue in `src/kits`.
+ *
+ * The full loadout (armour, offhand, hotbar, inventory, effects) comes from the same validated
+ * definitions the bots and the dashboard use, so a kit cannot drift between the map and the trainer.
+ * The nine original ids survive as alias functions that call their replacement.
+ */
+type KitSummary = { items: Array<{ id: string; count?: number }>; enchants?: Array<{ id: string; level: number }>; notes: string };
+
+const CANONICAL_KITS: Record<string, KitSummary> = Object.fromEntries(
+  listKits().map((kit) => {
+    const plan = planKit(kit);
+    return [
+      kit.id,
+      {
+        items: plan.items.map((entry) => ({ id: entry.item.id, count: entry.item.count ?? 1 })),
+        enchants: plan.items.flatMap((entry) => entry.item.enchants ?? []).slice(0, 4),
+        notes: `${kit.name} — ${kit.notes}`,
+      },
+    ];
+  })
+);
+
+export const KITS: Record<string, KitSummary> = {
+  ...CANONICAL_KITS,
+  ...Object.fromEntries(
+    Object.entries(KIT_ALIASES).map(([alias, target]) => [
+      alias,
+      { items: CANONICAL_KITS[target]?.items ?? [], notes: `alias for ${target}` },
+    ])
+  ),
 };
 
 function objectiveLines(): string[] {
@@ -123,6 +99,7 @@ function objectiveLines(): string[] {
     'scoreboard objectives add empire_timer dummy {"text":"Timer"}',
     'scoreboard objectives add empire_reaction dummy {"text":"Reaction (ticks)"}',
     'scoreboard objectives add empire_state dummy {"text":"State"}',
+    'scoreboard objectives add empire_kit dummy {"text":"Selected kit"}',
     'scoreboard objectives setdisplay sidebar empire_site_hits',
   ];
 }
@@ -330,21 +307,62 @@ export function buildDatapack(): DatapackBundle {
   }
 
   // ---- kits --------------------------------------------------------------------------------
-  for (const [kitId, kit] of Object.entries(KITS)) {
-    const lines = [`# ${kit.notes}`, 'clear @s'];
-    for (const item of kit.items) {
-      const id = item.id.startsWith('minecraft:') ? item.id : `minecraft:${item.id}`;
-      lines.push(item.count && item.count > 1 ? `give @s ${id} ${item.count}` : `give @s ${id}`);
-    }
-    // Enchantments apply to the item currently held: after /give that is the first item given.
-    for (const enchant of kit.enchants ?? []) {
-      lines.push(`enchant @s minecraft:${enchant.id} ${enchant.level}`);
-    }
-    lines.push('effect give @s minecraft:saturation 5 0 true');
-    lines.push(`title @s actionbar {"text":"Kit: ${kitId.toUpperCase()}","color":"gold"}`);
-    const path = `data/${NS}/function/kit/${kitId}.mcfunction`;
-    files.push({ path, content: f(lines) });
-    addCommands(lines.filter((line) => !line.startsWith('#')), `empire:kit/${kitId}`);
+  for (const kit of listKits()) {
+    // Real slot placement: `clear` then one `item replace` per slot, so a kit is never merged with
+    // whatever the player already carried and the hotbar order is exactly the catalogue's.
+    const commands = kitCommands(kit.id, '@s');
+    const lines = [
+      `# ${kit.name} — ${kit.notes}`,
+      `# difficulty ${kit.difficulty}/5 · strategy ${kit.strategy} · arenas ${kit.arenas.join(', ')}`,
+      ...commands,
+      'effect give @s minecraft:saturation 5 0 true',
+      `title @s actionbar {"text":"Kit: ${kit.name}","color":"gold"}`,
+    ];
+    files.push({ path: `data/${NS}/function/kit/${kit.id}.mcfunction`, content: f(lines) });
+    addCommands(commands, `empire:kit/${kit.id}`);
+  }
+
+  // ---- kit stations --------------------------------------------------------------------------
+  // One function per station: remember the choice, reset the arena, teleport, then hand out the kit.
+  // The order matters — resetting after the teleport would wipe the kit we just gave out.
+  listKits().forEach((kit, index) => {
+    const arena = kit.arenas[0] ?? 'bot';
+    const lines = [
+      `# Select ${kit.name} (${kit.category}, difficulty ${kit.difficulty}/5)`,
+      `scoreboard players set @s empire_kit ${index + 1}`,
+      `function ${NS}:reset/${arena}`,
+      `function ${NS}:tp/${arena}`,
+      `function ${NS}:kit/${kit.id}`,
+      `title @s subtitle {"text":"${kit.name} — ${kit.strategy} strategy","color":"aqua"}`,
+      'title @s title {"text":"Kit selected","color":"gold"}',
+    ];
+    files.push({ path: `data/${NS}/function/station/${kit.id}.mcfunction`, content: f(lines) });
+    addCommands(lines.filter((line) => !line.startsWith('#')), `empire:station/${kit.id}`);
+  });
+
+  // Refill re-applies whatever the player selected last (scoreboard = station index).
+  const refill = ['# Re-apply the last kit selected at a station', 'clear @s'];
+  listKits().forEach((kit, index) => {
+    refill.push(`execute as @s[scores={empire_kit=${index + 1}}] run function ${NS}:kit/${kit.id}`);
+  });
+  refill.push('tellraw @s {"text":"[Refill] loadout restored (select a kit first if this is empty)","color":"gray"}');
+  files.push({ path: `data/${NS}/function/station/refill.mcfunction`, content: f(refill) });
+  addCommands(refill.filter((line) => !line.startsWith('#')), 'empire:station/refill');
+
+  const backToHub = [
+    '# Return to the hub spawn point',
+    `tp @s ${HUB.spawn.x} ${HUB.spawn.y} ${HUB.spawn.z} ${HUB.spawn.yaw} 0`,
+    'effect give @s minecraft:instant_health 1 4 true',
+    'title @s actionbar {"text":"Hub","color":"gold"}',
+  ];
+  files.push({ path: `data/${NS}/function/station/return.mcfunction`, content: f(backToHub) });
+  addCommands(backToHub.filter((line) => !line.startsWith('#')), 'empire:station/return');
+
+  // Backwards compatibility: the nine ids shipped with the first world release still work.
+  for (const [alias, target] of Object.entries(KIT_ALIASES)) {
+    const lines = [`# Alias kept for older dashboards: ${alias} → ${target}`, `function ${NS}:kit/${target}`];
+    files.push({ path: `data/${NS}/function/kit/${alias}.mcfunction`, content: f(lines) });
+    addCommands([`function ${NS}:kit/${target}`], `empire:kit/${alias}`);
   }
 
   // ---- resets ------------------------------------------------------------------------------

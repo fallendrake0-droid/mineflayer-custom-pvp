@@ -4,6 +4,10 @@ import { mulberry32 } from '../combat/movement';
 import { directionFromYawPitch, getProjectilePhysics, solveShot } from '../combat/projectile';
 import { DEFAULT_EYE_HEIGHT, normalizeAngle, pitchTo, yawTo } from './geometry';
 import { OpponentBrain, OpponentBehaviour, attackCooldownTicks, getOpponentProfile } from './opponents';
+import { KitBot } from '../kits/bots';
+import { defaultKits } from '../kits/registry';
+import { KitAction } from '../kits/strategies';
+import { Capability } from './types';
 import { OpponentDirective, OpponentHandle } from './drill';
 import { ItemLike, StudentHandle, TrainableBot, TrainableBotEntity, TrainableEntity, Vec3Like } from './types';
 
@@ -55,6 +59,8 @@ interface Fighter {
   cooldownUntil: number;
   swingUntil: number;
   lastSwingTick: number;
+  /** Y the fighter left the ground from, for fall-distance (mace) bookkeeping. */
+  fallFromY: number;
 }
 
 /**
@@ -95,6 +101,11 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
   private rangedCooldownUntil = 0;
   private pendingSwaps: Array<{ at: number; name: string }> = [];
   private studentHandLockUntil = 0;
+  /** Kit-driven trainer: when set, the trainer's intent comes from the kit strategy too. */
+  private kitBot: KitBot | null = null;
+  private kitBehaviour: OpponentBehaviour = {};
+  private lastKitAction: KitAction | null = null;
+  private lastKitTick = -100;
 
   constructor(options: SandboxOptions = {}) {
     super();
@@ -153,6 +164,7 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
       cooldownUntil: 0,
       swingUntil: -1,
       lastSwingTick: -100,
+      fallFromY: this.groundY,
     };
     this.studentFighter = {
       entity: studentEntity,
@@ -165,6 +177,7 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
       cooldownUntil: 0,
       swingUntil: -1,
       lastSwingTick: -100,
+      fallFromY: this.groundY,
     };
 
     this.entity.position = trainerEntity.position;
@@ -247,6 +260,86 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
     this.setTrainerDirective(this.directive);
   }
 
+  /**
+   * Give the trainer a kit (and therefore a kit strategy).
+   *
+   * The sandbox loads the kit's hotbar and offhand into the virtual inventory so the strategy sees
+   * exactly what the catalogue says, and it reports the capabilities it actually simulates: melee,
+   * shields, arrows, projectiles, potions and food are modelled; block placement and elytra flight
+   * are not, and the strategies say so instead of faking a crystal or a glide.
+   */
+  useKit(
+    kitId: string | null,
+    options: { personality?: string; difficulty?: string; strategy?: string; registry?: ReturnType<typeof defaultKits> } = {}
+  ): string | null {
+    if (!kitId) {
+      this.kitBot = null;
+      this.lastKitAction = null;
+      return null;
+    }
+    const registry = options.registry ?? defaultKits();
+    const kit = registry.get(kitId);
+    if (!kit) return null;
+    const bot = new KitBot({
+      registry,
+      kitId: kit.id,
+      personality: options.personality,
+      difficulty: options.difficulty,
+      strategy: (options.strategy as never) ?? undefined,
+      seed: 1337,
+    });
+    this.kitBot = bot;
+    // Load the kit into the virtual inventory: hotbar 0-8, offhand 45.
+    for (let index = 0; index < 9; index += 1) {
+      const entry = bot.hotbar[index];
+      this.inventory.slots[36 + index] = entry
+        ? { name: entry.id, count: entry.count, slot: 36 + index, maxDurability: 100 }
+        : null;
+    }
+    this.inventory.slots[45] = kit.offhand ? { name: kit.offhand.id, count: 1, slot: 45 } : null;
+    const first = bot.hotbar.find((entry) => !!entry);
+    this.trainer.hand = first
+      ? ({ name: first.id, count: first.count, slot: 36 + first.slot, maxDurability: 100 } as SandboxItem)
+      : null;
+    this.trainer.offHand = kit.offhand ? ({ name: kit.offhand.id, slot: 45 } as SandboxItem) : null;
+    this.trainer.entity.heldItem = this.trainer.hand ? { name: this.trainer.hand.name } : null;
+    this.trainer.brain.setBehaviour({ ...this.kitBehaviour, weapon: undefined });
+    return kit.id;
+  }
+
+  /** Kit currently driving the trainer. */
+  get kitId(): string | null {
+    return this.kitBot?.kit.id ?? null;
+  }
+
+  get kitDescription(): string | null {
+    return this.kitBot?.describe() ?? null;
+  }
+
+  /** Capabilities the sandbox actually simulates (used for kit selection and skip messages). */
+  get capabilities(): Partial<Record<Capability, boolean>> {
+    return {
+      melee: true,
+      shields: true,
+      attackCooldown: true,
+      projectiles: true,
+      arrows: true,
+      potions: true,
+      minecart: false,
+      vehicle: false,
+      waterBucket: false,
+      blocks: false,
+      elytra: false,
+      food: true,
+      opponent: true,
+    };
+  }
+
+  /** Last kit decision, for the dashboard and tests (never used to claim a hit happened). */
+  get lastAction(): KitAction | null {
+    return this.lastKitAction;
+  }
+
   setStudentProfile(id: string): void {
     this.studentFighter.brain = new OpponentBrain(getOpponentProfile(id), this.tickCount + 11);
   }
@@ -283,6 +376,7 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
     this.studentFighter.shieldRaised = false;
     this.studentFighter.cooldownUntil = 0;
     this.studentFighter.brain.reset();
+    this.kitBot?.reset();
   }
 
   start(tickMs = 50): void {
@@ -452,7 +546,8 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
       studentShielding: this.studentFighter.shieldRaised,
       trainerHand: this.trainer.hand?.name ?? 'none',
       studentHand: this.studentFighter.hand?.name ?? 'none',
-      trainerProfile: this.trainer.brain.profile.id,
+      trainerProfile: this.kitBot ? this.kitBot.profile.id : this.trainer.brain.profile.id,
+      trainerKit: this.kitBot?.kit.id ?? 'none',
       studentProfile: this.studentFighter.brain.profile.id,
       running: this.running,
     };
@@ -477,7 +572,7 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
   /** One fighter's tick: think, move, swing. */
   private stepFighter(self: Fighter, other: Fighter, isTrainer: boolean): void {
     const distance = this.distance(self, other);
-    const intent = self.brain.think({
+    const input = {
       self: {
         position: self.entity.position,
         yaw: self.entity.yaw ?? 0,
@@ -496,7 +591,24 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
       targetAttacking: this.tickCount <= other.swingUntil,
       attackReady: this.tickCount >= self.cooldownUntil,
       tick: this.tickCount,
-    });
+    };
+    let intent: ReturnType<OpponentBrain['think']>;
+    if (isTrainer && this.kitBot) {
+      const decision = this.kitBot.think(input, {
+        self: {
+          velocity: self.entity.velocity ?? { x: 0, y: 0, z: 0 },
+          onGround: self.entity.onGround ?? true,
+          fallDistance: (self.entity.onGround ?? true)
+            ? 0
+            : Math.max(0, self.fallFromY - self.entity.position.y),
+        },
+        capabilities: this.capabilities,
+      });
+      intent = decision.intent;
+      this.applyKitAction(decision.action, self);
+    } else {
+      intent = self.brain.think(input);
+    }
 
     // movement
     const speed = intent.sprint ? 0.34 : 0.26;
@@ -510,6 +622,7 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
     if (intent.jump && self.entity.onGround) {
       velocity.y = 0.42;
       self.entity.onGround = false;
+      self.fallFromY = self.entity.position.y;
     }
     velocity.y -= 0.08;
     velocity.x = dx;
@@ -524,13 +637,15 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
       self.entity.position.y = this.groundY;
       velocity.y = 0;
       self.entity.onGround = true;
+      self.fallFromY = this.groundY;
     }
     self.entity.yaw = intent.aimYaw;
     self.entity.pitch = intent.aimPitch;
 
     // weapon choice (a simulated hotbar prompt locks the hand for a moment)
     const handLocked = !isTrainer && this.tickCount < this.studentHandLockUntil;
-    if (!handLocked) {
+    const kitControlsHand = isTrainer && !!this.kitBot;
+    if (!handLocked && !kitControlsHand) {
       if (intent.weapon === 'axe') self.hand = { name: 'iron_axe', slot: 37 };
       else if (intent.weapon === 'sword') self.hand = { name: 'iron_sword', slot: 36 };
     }
@@ -549,6 +664,48 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
     }
     if (intent.attack && this.tickCount >= self.cooldownUntil) {
       this.swing(self, other, isTrainer);
+    }
+  }
+
+  /**
+   * Execute a kit action inside the simulation.
+   *
+   * Only what the sandbox genuinely models is applied: item selection, splash-healing potions (a
+   * 4-heart heal, the vanilla amount) and wind-charge launches. Crystal/anchor placement and elytra
+   * flight are not simulated, so those strategies return `unavailable` and nothing happens.
+   */
+  private applyKitAction(action: KitAction | null, self: Fighter): void {
+    if (!action) return;
+    this.lastKitAction = action;
+    if (typeof action.useSlot === 'number') {
+      const item = this.inventory.slots[36 + action.useSlot] as SandboxItem | null | undefined;
+      if (item?.name) {
+        self.hand = item;
+        self.entity.heldItem = { name: item.name };
+      }
+    }
+    if (!action.useItem) return;
+    const hand = self.hand?.name ?? '';
+    if (hand === 'splash_potion' || hand === 'potion' || hand === 'lingering_potion') {
+      if (this.tickCount - this.lastKitTick < 30) return;
+      this.lastKitTick = this.tickCount;
+      this.trainer.health = Math.min(20, this.trainer.health + 8);
+      this.trainer.entity.health = this.trainer.health;
+      this.health = this.trainer.health;
+      this.entity.health = this.trainer.health;
+    } else if (hand === 'wind_charge') {
+      const velocity = self.entity.velocity ?? { x: 0, y: 0, z: 0 };
+      velocity.y = Math.max(velocity.y, 0.45);
+      self.entity.velocity = velocity;
+      self.entity.onGround = false;
+      self.fallFromY = self.entity.position.y;
+    } else if (hand === 'golden_apple' || hand === 'enchanted_golden_apple') {
+      if (this.tickCount - this.lastKitTick < 40) return;
+      this.lastKitTick = this.tickCount;
+      this.trainer.health = Math.min(20, this.trainer.health + 4);
+      this.trainer.entity.health = this.trainer.health;
+      this.health = this.trainer.health;
+      this.entity.health = this.trainer.health;
     }
   }
 

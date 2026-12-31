@@ -5,11 +5,14 @@ Everything in it is generated from source in `src/world` (`npm run world:build`)
 26.1 block/item/entity registries before it is written.
 
 * **17 arenas + hub**, built automatically on first load by the bundled data pack.
-* **71 command blocks**, every one single-shot, pressure-plate or button triggered, none
+* **92 command blocks**, every one single-shot, pressure-plate or button triggered, none
   running every tick.
 * **Scoreboards that only track what vanilla can observe**: dummy hits (via a `player_hurt_entity` advancement),
   deaths, kills, damage dealt/taken, jumps, sprint distance, arena id and the reaction/exam timers.
-* **9 equipment kits** handed out by `/function empire:kit/<id>`, using 26.1 item ids only.
+* **19 kits** handed out by `/function empire:kit/<id>` (plus 7 legacy aliases), each with
+  armour, offhand, hotbar and inventory placed by slot, using 26.1 item ids only.
+* **19 kit stations** on an inner hub ring (radius 20), plus `REFILL KIT` and
+  `RETURN TO HUB` pads: a station resets its arena, teleports the player in and applies the kit.
 
 ## Arenas
 
@@ -33,9 +36,10 @@ Everything in it is generated from source in `src/world` (`npm run world:build`)
 | 16 | **Advanced PvP** | `advanced` | -156, 64, -171 | 53×53 | sword | 4 | `empire:tp/advanced` |
 | 17 | **Final Examination** | `final` | -84, 64, -216 | 57×57 | exam | 5 | `empire:tp/final` |
 
-The hub is a 61×61 plaza at y=63, spawn point 0 64 4, with one coloured
-pressure-plate pad per arena on a ring of radius 22. Step on a pad to enter, and step on the pad inside the arena
-entrance to return to the hub.
+The hub is a 89×89 plaza at y=63, spawn point 0 64 4:
+one coloured pressure-plate pad per arena on an outer ring of radius 34, and one kit station per kit on
+an inner ring of radius 20. Step on an arena pad to enter it, step on a kit station to reset that
+kit's arena, teleport there and receive the loadout, or use the refill/return pads beside the monument.
 
 ## Arena ↔ drill map
 
@@ -64,15 +68,32 @@ The trainer stages the matching arena automatically when a live session starts w
 
 | Kit | Contents | Command |
 | --- | --- | --- |
-| `starter` | basic sword and food | `/function empire:kit/starter` |
-| `sword` | iron sword (sharpness III, unbreaking II), shield, food | `/function empire:kit/sword` |
-| `shield` | sword + shield for block-timing practice | `/function empire:kit/shield` |
-| `axe` | axe for shield disabling, sword for the follow-up, shield for defence | `/function empire:kit/axe` |
-| `bow` | bow (power III, punch I), 64 arrows, sword | `/function empire:kit/bow` |
-| `cart` | minecarts, rails and a sword for cart combat | `/function empire:kit/cart` |
-| `clutch` | water bucket and blocks for fall saves | `/function empire:kit/clutch` |
-| `full` | sword, axe, shield, bow, arrows, golden apples — hotbar swapping practice | `/function empire:kit/full` |
-| `exam` | exam loadout: sword, shield, bow, arrows, apples | `/function empire:kit/exam` |
+| `netheriteMace` | Netherite Mace — The reference totem kit: the mace is for fall attacks, the crossbow for firework pressure. | `/function empire:kit/netheriteMace` |
+| `mace` | Mace — Wind burst for re-engaging after a smash; no shield so every trade is a commitment. | `/function empire:kit/mace` |
+| `diamondSword` | Diamond Sword — The pot PvP staple: splash strength/swiftness, fire resistance against crystal pressure. | `/function empire:kit/diamondSword` |
+| `netheriteSword` | Netherite Sword — Balanced kit used by the advanced and exam arenas. | `/function empire:kit/netheriteSword` |
+| `netheriteAxe` | Netherite Axe — The axe disables a shield for 100 ticks in 26.1; the sword follow-up is what the drill scores. | `/function empire:kit/netheriteAxe` |
+| `crystal` | Crystal PvP — Blast protection everywhere; obsidian is the placement anchor for every crystal. | `/function empire:kit/crystal` |
+| `anchor` | Anchor PvP — Anchor damage is charged by glowstone; over-charging (4 charges) kills the placer too. | `/function empire:kit/anchor` |
+| `uhc` | UHC PvP — Health does not regenerate on its own, so the apples are the resource the drill measures. | `/function empire:kit/uhc` |
+| `pot` | Pot PvP — Splash healing also heals an opponent standing in it — the potion drill penalises that. | `/function empire:kit/pot` |
+| `smp` | SMP PvP — The "normal server fight" kit: blocks, buckets and a shield matter more than raw damage. | `/function empire:kit/smp` |
+| `shield` | Shield PvP — Low damage on purpose: the drill is about blocking, not trading. | `/function empire:kit/shield` |
+| `bow` | Bow PvP — Infinity means one arrow is enough; the stacks are for drills that disable infinity. | `/function empire:kit/bow` |
+| `crossbow` | Crossbow PvP — Crossbows need reloading — hotbar swaps between shots are part of the practice. | `/function empire:kit/crossbow` |
+| `trident` | Trident PvP — Thrown tridents are slow — the drill measures the wind-up and the return. | `/function empire:kit/trident` |
+| `elytra` | Elytra PvP — No chestplate: the elytra replaces it, so blast and arrow damage hurt much more. | `/function empire:kit/elytra` |
+| `noArmour` | No Armour PvP — Glass-cannon kit: nothing absorbs a mistake, which makes spacing errors obvious. | `/function empire:kit/noArmour` |
+| `beginner` | Beginner — Iron-tier on purpose: fights last long enough to practise the basics. | `/function empire:kit/beginner` |
+| `advanced` | Advanced — Everything a real duel needs, no gimmick — used for the final exam. | `/function empire:kit/advanced` |
+| `custom` | Custom — Edit `kits.custom` in your config to build your own tournament kit; nothing is applied until it validates. | `/function empire:kit/custom` |
+| `starter` | alias for beginner | `/function empire:kit/starter` |
+| `sword` | alias for diamondSword | `/function empire:kit/sword` |
+| `axe` | alias for netheriteAxe | `/function empire:kit/axe` |
+| `full` | alias for advanced | `/function empire:kit/full` |
+| `exam` | alias for advanced | `/function empire:kit/exam` |
+| `cart` | alias for smp | `/function empire:kit/cart` |
+| `clutch` | alias for beginner | `/function empire:kit/clutch` |
 
 Kits `clear` the player's inventory first. Enchantments are applied to the item that `/give` leaves in the
 player's hand, which is the first item in each kit list.

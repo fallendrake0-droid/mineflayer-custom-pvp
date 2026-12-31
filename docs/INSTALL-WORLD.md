@@ -11,7 +11,9 @@
 4. The world loads as a void superflat world. The data pack (`datapacks/empire-pvp-academy`) builds the hub and
    all 17 arenas the first time the world loads. This takes a moment; wait for the chat message
    `[EMPIRE] Academy ready`.
-5. You spawn in the hub. Step on a coloured pad to enter an arena.
+5. You spawn in the hub. Step on a coloured pad to enter an arena, or on a **kit station** to reset that
+   kit's arena, teleport there and receive the loadout (19 stations on the inner ring; `REFILL KIT` at
+   8 64 0 re-applies your last selection, `RETURN TO HUB` at -8 64 0 brings you back).
 
 If you ever need to rebuild: `/function empire:build/site`.
 
@@ -28,7 +30,7 @@ If you ever need to rebuild: `/function empire:build/site`.
 ```
 /function empire:build/verify      # prints OK / MISSING lines in chat
 /datapack list                     # should list empire-pvp-academy
-/scoreboard objectives list        # 12 empire_* objectives
+/scoreboard objectives list        # 13 empire_* objectives
 ```
 
 ## Requirements and limits

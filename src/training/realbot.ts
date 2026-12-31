@@ -4,6 +4,9 @@ import { getWeaponStats } from '../combat/weaponStats';
 import { OpponentBrain, OpponentBehaviour, attackCooldownTicks, getOpponentProfile } from './opponents';
 import { EmitterLike, ItemLike, StudentHandle, TrainableBot, TrainableBotEntity, TrainableEntity, Vec3Like } from './types';
 import { ATTACK_REACH, entityBox, measureAim, yawTo, pitchTo } from './geometry';
+import { KitBot } from '../kits/bots';
+import { defaultKits } from '../kits/registry';
+import { KitAction } from '../kits/strategies';
 
 /**
  * Live-server adapter.
@@ -29,6 +32,16 @@ export interface LiveSetupOptions {
   profileId?: string;
   /** Ticks between controller updates (20 = once per second would be far too slow; keep 1-2). */
   controlIntervalTicks?: number;
+  /**
+   * Kit the bot fights with. When set, the bot's decisions come from the kit strategy
+   * (`src/kits/strategies.ts`) layered on the same brain, so a mace bot actually jumps and smashes
+   * and a potion bot actually heals.
+   */
+  kitId?: string;
+  /** Kit personality (see `KIT_PERSONALITIES`). */
+  personality?: string;
+  /** Kit difficulty preset (see `KIT_DIFFICULTIES`). */
+  kitDifficulty?: string;
 }
 
 export interface LiveSetup {
@@ -39,6 +52,8 @@ export interface LiveSetup {
   detach(): void;
   /** The brain driving the bot (so a UI can show its current behaviour). */
   brain: OpponentBrain;
+  /** Kit in use by the bot, if any. */
+  kit: KitBot | null;
 }
 
 /** mineflayer's `activateItem` takes an optional off-hand flag; expose it to drills. */
@@ -160,6 +175,14 @@ class LiveOpponentController {
   private ticks = 0;
   private nextAttackAt = 0;
 
+  /** Kit strategy layered on top of the brain (null = plain brain). */
+  public kit: KitBot | null = null;
+  /** Fall tracking for mace smashes: y the bot left the ground from. */
+  private fallFromY = 0;
+  private wasOnGround = true;
+  /** Set when a kit action was refused (missing item, unsupported mechanic) — never spammed. */
+  lastSkip: string | null = null;
+
   constructor(
     private readonly bot: Bot,
     public readonly brain: OpponentBrain,
@@ -178,11 +201,11 @@ class LiveOpponentController {
     const self = this.bot.entity;
     if (!student || !self) return;
     const distance = Math.hypot(student.position.x - self.position.x, student.position.z - self.position.z);
-    const intent = this.brain.think({
+    const input = {
       self: {
         position: self.position,
         yaw: self.yaw,
-        pitch: self.pitch,
+        pitch: this.bot.entity.pitch,
         health: this.bot.health ?? 20,
         blocking: this.shieldUp,
       },
@@ -197,7 +220,35 @@ class LiveOpponentController {
       targetAttacking: false,
       attackReady: this.ticks >= this.nextAttackAt,
       tick: this.ticks,
-    });
+    };
+    const onGround = self.onGround ?? true;
+    if (onGround && !this.wasOnGround) this.fallFromY = self.position.y;
+    this.wasOnGround = onGround;
+    let intent: ReturnType<OpponentBrain['think']>;
+    if (this.kit) {
+      const decision = this.kit.think(input, {
+        self: {
+          velocity: self.velocity ?? { x: 0, y: 0, z: 0 },
+          onGround,
+          fallDistance: onGround ? 0 : Math.max(0, this.fallFromY - self.position.y),
+        },
+        capabilities: {
+          melee: true,
+          shields: true,
+          projectiles: true,
+          arrows: true,
+          potions: true,
+          // Block placement and elytra steering are not modelled for the live bot; the strategies
+          // report `unavailable` instead of pretending the crystal went down.
+          blocks: false,
+          elytra: false,
+        },
+      });
+      intent = decision.intent;
+      this.applyKitAction(decision.action);
+    } else {
+      intent = this.brain.think(input);
+    }
 
     const controls: Record<string, boolean> = {
       forward: intent.forward,
@@ -223,6 +274,59 @@ class LiveOpponentController {
     }
     if (intent.attack && distance <= ATTACK_REACH && this.readyToAttack()) {
       this.bot.attack(student as Parameters<Bot['attack']>[0]);
+    }
+  }
+
+  /**
+   * Execute a kit action with ordinary client calls.
+   *
+   * Item selection, right-click (throw a potion, draw a bow, release a firework), bow release and
+   * attacking a placed entity are supported. Block placement is not: the bot would need a verified
+   * reference block, so the action is recorded as a skip and the fight continues.
+   */
+  private applyKitAction(action: KitAction | null): void {
+    if (!action) return;
+    if (action.unavailable) {
+      this.lastSkip = `${action.reason} (${action.unavailable})`;
+      return;
+    }
+    if (typeof action.useSlot === 'number' && action.useSlot >= 0 && action.useSlot < 9) {
+      void this.bot.setQuickBarSlot(action.useSlot);
+    }
+    if (action.useItem) {
+      try {
+        this.bot.activateItem(false);
+      } catch (error) {
+        this.lastSkip = `activateItem failed: ${(error as Error).message}`;
+      }
+    }
+    if (action.releaseItem) {
+      try {
+        this.bot.deactivateItem();
+      } catch {
+        /* releasing when nothing is held is harmless */
+      }
+    }
+    if (action.placeBlock) {
+      this.lastSkip = 'block placement is not executed by the live controller';
+    }
+    if (action.attackAt) {
+      const target = Object.values(this.bot.entities).find((entity) => {
+        if (!entity?.position) return false;
+        const dx = entity.position.x - action.attackAt!.x;
+        const dy = entity.position.y - action.attackAt!.y;
+        const dz = entity.position.z - action.attackAt!.z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz) <= 1.6;
+      });
+      if (target) {
+        try {
+          this.bot.attack(target as Parameters<Bot['attack']>[0]);
+        } catch (error) {
+          this.lastSkip = `attack failed: ${(error as Error).message}`;
+        }
+      } else {
+        this.lastSkip = 'no entity at the detonation position';
+      }
     }
   }
 
@@ -276,6 +380,17 @@ class LiveOpponentController {
 export function createLiveTraining(bot: Bot, options: LiveSetupOptions): LiveSetup {
   const brain = new OpponentBrain(getOpponentProfile(options.profileId ?? 'intermediate'));
   const controller = new LiveOpponentController(bot, brain, options.student);
+  const kitRegistry = defaultKits();
+  const kit =
+    options.kitId && kitRegistry.get(options.kitId)
+      ? new KitBot({
+          registry: kitRegistry,
+          kitId: options.kitId,
+          personality: options.personality,
+          difficulty: options.kitDifficulty,
+        })
+      : null;
+  controller.kit = kit;
   const interval = Math.max(1, options.controlIntervalTicks ?? 1);
   let counter = 0;
   const onTick = (): void => {
@@ -337,6 +452,7 @@ export function createLiveTraining(bot: Bot, options: LiveSetupOptions): LiveSet
     student,
     opponent,
     brain,
+    kit,
     detach: () => {
       bot.removeListener('physicsTick', onTick);
       bot.clearControlStates();

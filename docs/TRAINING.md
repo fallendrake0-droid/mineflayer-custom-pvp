@@ -202,6 +202,23 @@ without losing the personality.
 Melee spacing is clamped to 2.65 blocks: the brain will not "hold good spacing" at 3.3 blocks where
 it can never land a hit.
 
+### Kit-aware opponents
+
+The opponent options above describe *how well* the bot plays. A **kit** describes *what it plays
+with*: 19 validated loadouts, each with its own strategy layer, plus 7 kit difficulties (Beginner …
+Master, Adaptive) and 8 personalities (Aggressive, Defensive, Tactical, Combo-focused,
+Movement-focused, Counterattacker, Unpredictable, Survival-focused). Difficulty and personality only
+change decisions and timing — never damage, enchantments or gear.
+
+```bash
+node lib/training/cli.js kits                       # the whole catalogue
+node lib/training/cli.js live --username Bot --student You --kit netheriteMace --personality aggressive
+```
+
+The dashboard's **Bot** page has the same selection (`GET /api/kits`, `POST /api/kit`), and in the
+sandbox the selected kit is loaded into the virtual trainer so the mace bot really jumps, charges and
+smashes. Full kit contents, strategies and per-kit limitations: **[KITS.md](KITS.md)**.
+
 ---
 
 ## 5. Progression

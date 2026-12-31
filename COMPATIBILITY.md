@@ -171,6 +171,22 @@ Both are data-complete (items, damage, attack speed) but server mechanics differ
 If you use a different combination, print `bot.pvp.compatibility.dependencies` — the report always
 tells you what is actually loaded.
 
+## Kits and the 26.1 registries
+
+Every kit item, enchantment and effect is resolved through the same 26.1 data used for the world
+generator, so an item that does not exist in 26.1 is a validation error, not a silent skip
+(`npm run typecheck && node lib/training/cli.js kits` prints the catalogue and any problems).
+
+Two version-specific details matter for kits:
+
+* **Item components** — since 1.21.5 an enchantment map has no `levels` wrapper
+  (`enchantments={"minecraft:sharpness":5}`), and potion variants live in
+  `potion_contents={potion:"minecraft:strong_healing"}`. Kits generate that form.
+* **Potion variants** — 26.1's `minecraft-data` ships no potion registry (verified), so the variant
+  list is maintained in `src/kits/validate.ts` and checked on every validation.
+
+See **[docs/KITS.md](docs/KITS.md)** for the catalogue and the per-kit limitations.
+
 ## Verifying on your own
 
 ```bash

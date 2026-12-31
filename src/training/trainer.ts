@@ -18,6 +18,8 @@ import {
 import { Recommendation, progressOverview, recommendDrills, suggestedDifficulty } from './recommend';
 import { buildDrillConfig, validateRoutine } from './custom';
 import { ACADEMY_ARENAS, ACADEMY_KITS, WorldAction, WorldControl, arenaForDrill } from './world';
+import { KIT_DIFFICULTIES, KIT_PERSONALITIES, chooseKit } from '../kits/bots';
+import { KitRegistry, defaultKits } from '../kits/registry';
 import {
   Capability,
   MetricSnapshot,
@@ -45,6 +47,10 @@ export interface StartOptions {
   studentProfile?: string;
   /** Override {@link TrainerOptions.stageArena} for this session. */
   stageArena?: boolean;
+  /** Kit for this session (id from the kit registry); `null` clears it. Overrides the default. */
+  kitId?: string | null;
+  /** Bot personality for this session. */
+  personality?: string;
   /** Drill specific options (see each drill's docs). */
   options?: Record<string, number | string | boolean>;
 }
@@ -69,6 +75,14 @@ export interface TrainerOptions {
    */
   stageArena?: boolean;
   onEvent?: (event: DrillEvent) => void;
+  /** Default kit for every session (bots use its strategy, the world hands it out). */
+  kitId?: string;
+  /** Default bot personality (see `KIT_PERSONALITIES`). */
+  personality?: string;
+  /** Kit difficulty preset (see `KIT_DIFFICULTIES`). */
+  kitDifficulty?: string;
+  /** Kit registry override (tests, custom configurations). */
+  kits?: KitRegistry;
 }
 
 export interface ActiveSession {
@@ -133,6 +147,14 @@ export interface DashboardState {
     active: string | null;
     simulated: boolean;
     capabilities: Record<string, boolean>;
+    /** Selected kit id, if any. */
+    kit: string | null;
+    kitDetail: ReturnType<KitRegistry['summary']>[number] | null;
+    kitProblem: string | null;
+    personality: string;
+    personalities: Array<{ id: string; name: string; description: string }>;
+    difficulties: Array<{ id: string; name: string; level: number; description: string; adaptive?: boolean }>;
+    kits: ReturnType<KitRegistry['summary']>;
   };
   settings: TrainingProfile['settings'];
   simulated: boolean;
@@ -181,6 +203,9 @@ export class PvpTrainer {
   private runner: DrillRunner | null = null;
   private active: ActiveSession | null = null;
   private lastResult: SessionResult | null = null;
+  private kitSelection: string | null = null;
+  private personalitySelection = 'tactical';
+  private kitProblemText: string | null = null;
   private lastOutcome: RecordOutcome | null = null;
   private routineRun: { routine: RoutineDefinition; index: number } | null = null;
   private readonly worldControl: WorldControl;
@@ -192,6 +217,8 @@ export class PvpTrainer {
     this.simulated = !options.trainer;
     this.drillFocus = Object.fromEntries(listDrills().map((drill) => [drill.id, drill.focus]));
     this.worldControl = options.world ?? new WorldControl();
+    if (options.personality) this.personalitySelection = options.personality;
+    if (options.kitId) this.setKit(options.kitId, options.personality, options.kitDifficulty);
   }
 
   /** Bridge to the in-world command blocks (teleports, resets, kits, timers). */
@@ -221,6 +248,66 @@ export class PvpTrainer {
     return this.arena;
   }
 
+  /** Kit registry this trainer resolves kit ids against. */
+  get kits(): KitRegistry {
+    return this.options.kits ?? defaultKits();
+  }
+
+  /** Kit currently selected for the bot, or null. */
+  get kitId(): string | null {
+    return this.kitSelection;
+  }
+
+  /** Personality currently selected for the bot. */
+  get personality(): string {
+    return this.personalitySelection;
+  }
+
+  /**
+   * Select a kit for the bot (and for the world when staging).
+   *
+   * Returns the resolved kit id, or `null` when the kit does not exist / cannot run here; the reason
+   * is kept in {@link kitProblem} so the dashboard can show it instead of a silent no-op.
+   */
+  setKit(kitId: string | null, personality?: string, difficulty?: string): string | null {
+    if (!kitId) {
+      this.kitSelection = null;
+      this.kitProblemText = null;
+      this.arena?.useKit(null);
+      return null;
+    }
+    const choice = chooseKit(this.kits, {
+      requested: kitId,
+      difficulty: difficulty ?? this.options.kitDifficulty,
+      capabilities: this.capabilities(),
+    });
+    if (!choice.kit) {
+      this.kitProblemText = choice.reason;
+      return null;
+    }
+    this.kitSelection = choice.kit.id;
+    this.personalitySelection = personality ?? this.personalitySelection;
+    this.kitProblemText = null;
+    if (this.simulated) {
+      this.ensureArena().useKit(choice.kit.id, {
+        personality: this.personalitySelection,
+        difficulty: difficulty ?? this.options.kitDifficulty,
+        registry: this.kits,
+      });
+    }
+    return choice.kit.id;
+  }
+
+  /** Why the last kit selection failed, if it did. */
+  get kitProblem(): string | null {
+    return this.kitProblemText;
+  }
+
+  /** Kit details for the dashboard. */
+  kitSummary(): ReturnType<KitRegistry['summary']> {
+    return this.kits.summary();
+  }
+
   private ensureArena(): SandboxArena {
     if (this.arena) return this.arena;
     this.arena = new SandboxArena({
@@ -248,6 +335,21 @@ export class PvpTrainer {
       arena.resetFight();
       arena.setStudentProfile(options.studentProfile ?? this.store.data.settings.opponentProfile ?? 'intermediate');
       arena.setTrainerProfile(options.opponentProfile ?? this.profileForDifficulty(difficulty));
+      const sessionKit = options.kitId === undefined ? this.kitSelection : options.kitId;
+      // A kit requested for this session becomes the selection, so the dashboard shows what the bot
+      // is actually carrying rather than the previous choice.
+      if (sessionKit) this.kitSelection = sessionKit;
+      else if (options.kitId === null) this.kitSelection = null;
+      if (options.personality) this.personalitySelection = options.personality;
+      if (sessionKit) {
+        arena.useKit(sessionKit, {
+          personality: options.personality ?? this.personalitySelection,
+          difficulty: options.difficulty ? undefined : this.options.kitDifficulty,
+          registry: this.kits,
+        });
+      } else {
+        arena.useKit(null);
+      }
       trainer = arena;
       student = arena.student;
       opponent = arena.opponent;
@@ -294,7 +396,7 @@ export class PvpTrainer {
         const arena = this.worldControl.findArena(arenaId);
         // Fire and forget: the session must not be blocked on a server round-trip, but every result
         // lands in the world log the dashboard shows, including refusals.
-        void this.worldControl.stage(arenaId, arena?.kit);
+        void this.worldControl.stage(arenaId, this.kitSelection ?? arena?.kit);
       }
     }
     this.active = {
@@ -485,6 +587,23 @@ export class PvpTrainer {
         active: profile.settings.opponentProfile ?? null,
         simulated: this.simulated,
         capabilities: { ...this.capabilities },
+        kit: this.kitSelection,
+        kitDetail: this.kitSelection ? this.kitSummary().find((kit) => kit.id === this.kitSelection) ?? null : null,
+        kitProblem: this.kitProblemText,
+        personality: this.personalitySelection,
+        personalities: KIT_PERSONALITIES.map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          description: entry.description,
+        })),
+        difficulties: KIT_DIFFICULTIES.map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          level: entry.level,
+          description: entry.description,
+          adaptive: entry.adaptive,
+        })),
+        kits: this.kitSummary(),
       },
       settings: { ...profile.settings },
       simulated: this.simulated,

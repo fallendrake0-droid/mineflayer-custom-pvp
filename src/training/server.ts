@@ -119,6 +119,45 @@ export class TrainingDashboard {
       return;
     }
 
+    if (method === 'GET' && path === '/api/kits') {
+      this.sendJson(response, 200, {
+        kits: this.trainer.kitSummary(),
+        selected: this.trainer.kitId,
+        personality: this.trainer.personality,
+        problem: this.trainer.kitProblem,
+        personalities: this.trainer.dashboard().bot.personalities,
+        difficulties: this.trainer.dashboard().bot.difficulties,
+        problems: this.trainer.kits.problems(),
+        source: this.trainer.kits.source,
+      });
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/kit') {
+      const body = await this.readJson(request);
+      const kitId = body.kitId === null ? null : String(body.kitId ?? '');
+      if (kitId === '') {
+        this.sendJson(response, 400, { error: 'kitId is required (or null to clear the selection)' });
+        return;
+      }
+      const selected = this.trainer.setKit(
+        kitId,
+        body.personality ? String(body.personality) : undefined,
+        body.difficulty ? String(body.difficulty) : undefined
+      );
+      const problem = this.trainer.kitProblem;
+      // 409: the kit exists in the catalogue but this environment cannot run it (or it is unknown).
+      this.sendJson(response, selected ? 200 : 409, {
+        selected,
+        problem,
+        // On a refusal the body carries nothing but the reason — no stale loadout preview.
+        detail: selected
+          ? this.trainer.kitSummary().find((kit) => kit.id === this.trainer.kitId) ?? null
+          : null,
+      });
+      return;
+    }
+
     if (method === 'GET' && path === '/api/history') {
       this.sendJson(response, 200, { history: this.trainer.history(url.searchParams.get('drill') ?? undefined, 200) });
       return;
@@ -146,6 +185,8 @@ export class TrainingDashboard {
         opponentProfile: body.opponentProfile ? String(body.opponentProfile) : undefined,
         stageArena: body.stage === undefined ? undefined : body.stage === true,
         studentProfile: body.studentProfile ? String(body.studentProfile) : undefined,
+        kitId: body.kitId === undefined ? undefined : body.kitId === null ? null : String(body.kitId),
+        personality: body.personality ? String(body.personality) : undefined,
         options: (body.options as Record<string, number | string | boolean>) ?? undefined,
       });
       this.sendJson(response, 200, { active: { ...session, metrics: undefined, snapshot: session.snapshot } });

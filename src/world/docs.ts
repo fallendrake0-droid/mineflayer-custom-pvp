@@ -1,4 +1,6 @@
 import { KITS, DatapackBundle } from './datapack';
+import { HUB_PAD_RADIUS, KIT_RING_RADIUS, KIT_STATIONS } from './academy';
+import { listKits } from '../kits/catalog';
 import { DRILL_ARENAS, GROUND_Y, HUB, RING_RADIUS, SITES, siteCenter } from './academy';
 import { ValidationOutcome } from './validate';
 import { DATA_PACK_FORMAT, TARGET_DATA_VERSION, TARGET_PROTOCOL, TARGET_VERSION, registrySummary } from './version';
@@ -30,15 +32,19 @@ Everything in it is generated from source in \`src/world\` (\`npm run world:buil
   running every tick.
 * **Scoreboards that only track what vanilla can observe**: dummy hits (via a \`player_hurt_entity\` advancement),
   deaths, kills, damage dealt/taken, jumps, sprint distance, arena id and the reaction/exam timers.
-* **9 equipment kits** handed out by \`/function empire:kit/<id>\`, using 26.1 item ids only.
+* **${listKits().length} kits** handed out by \`/function empire:kit/<id>\` (plus 7 legacy aliases), each with
+  armour, offhand, hotbar and inventory placed by slot, using 26.1 item ids only.
+* **${KIT_STATIONS.length} kit stations** on an inner hub ring (radius ${KIT_RING_RADIUS}), plus \`REFILL KIT\` and
+  \`RETURN TO HUB\` pads: a station resets its arena, teleports the player in and applies the kit.
 
 ## Arenas
 
 ${arenaTable()}
 
-The hub is a 61×61 plaza at y=${GROUND_Y}, spawn point ${HUB.spawn.x} ${HUB.spawn.y} ${HUB.spawn.z}, with one coloured
-pressure-plate pad per arena on a ring of radius 22. Step on a pad to enter, and step on the pad inside the arena
-entrance to return to the hub.
+The hub is a ${HUB.radius * 2 + 1}×${HUB.radius * 2 + 1} plaza at y=${GROUND_Y}, spawn point ${HUB.spawn.x} ${HUB.spawn.y} ${HUB.spawn.z}:
+one coloured pressure-plate pad per arena on an outer ring of radius ${HUB_PAD_RADIUS}, and one kit station per kit on
+an inner ring of radius ${KIT_RING_RADIUS}. Step on an arena pad to enter it, step on a kit station to reset that
+kit's arena, teleport there and receive the loadout, or use the refill/return pads beside the monument.
 
 ## Arena ↔ drill map
 
@@ -116,7 +122,9 @@ export const INSTALL_GUIDE = `# Installing EMPIRE PvP Academy (Minecraft Java 26
 4. The world loads as a void superflat world. The data pack (\`datapacks/empire-pvp-academy\`) builds the hub and
    all 17 arenas the first time the world loads. This takes a moment; wait for the chat message
    \`[EMPIRE] Academy ready\`.
-5. You spawn in the hub. Step on a coloured pad to enter an arena.
+5. You spawn in the hub. Step on a coloured pad to enter an arena, or on a **kit station** to reset that
+   kit's arena, teleport there and receive the loadout (19 stations on the inner ring; \`REFILL KIT\` at
+   8 64 0 re-applies your last selection, \`RETURN TO HUB\` at -8 64 0 brings you back).
 
 If you ever need to rebuild: \`/function empire:build/site\`.
 
@@ -133,7 +141,7 @@ If you ever need to rebuild: \`/function empire:build/site\`.
 \`\`\`
 /function empire:build/verify      # prints OK / MISSING lines in chat
 /datapack list                     # should list empire-pvp-academy
-/scoreboard objectives list        # 12 empire_* objectives
+/scoreboard objectives list        # 13 empire_* objectives
 \`\`\`
 
 ## Requirements and limits
