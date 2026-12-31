@@ -1,41 +1,27 @@
 import type { Bot } from "mineflayer";
 import type { Item } from "prismarine-item";
+import { WEAPON_STATS, attackCooldownTicks, damageMultiplier, getWeaponStats } from "../combat/weaponStats";
 
-export const attackSpeeds = {
-    wooden_sword: 1.7,
-    golden_sword: 1.7,
-    stone_sword: 1.7,
-    iron_sword: 1.7,
-    diamond_sword: 1.7,
-    netherite_sword: 1.7,
-    trident: 1.1,
-    wooden_shovel: 1.1,
-    golden_shovel: 1.1,
-    stone_shovel: 1.1,
-    iron_shovel: 1.1,
-    diamond_shovel: 1.1,
-    netherite_shovel: 1.1,
-    wooden_pickaxe: 1.2,
-    golden_pickaxe: 1.2,
-    stone_pickaxe: 1.2,
-    iron_pickaxe: 1.2,
-    diamond_pickaxe: 1.2,
-    netherite_pickaxe: 1.2,
-    wooden_axe: 0.8,
-    golden_axe: 1.1,
-    stone_axe: 0.8,
-    iron_axe: 0.9,
-    diamond_axe: 1.0,
-    netherite_axe: 1.1,
-    wooden_hoe: 1.1,
-    golden_hoe: 1.1,
-    stone_hoe: 2.0,
-    iron_hoe: 3.0,
-    diamond_hoe: 4.0,
-    netherite_hoe: 4.0,
-    other: 4.0,
-};
+/**
+ * Attack speed per item, derived from the verified weapon table in `combat/weaponStats`.
+ *
+ * The previous hard-coded table disagreed with vanilla on the important cases
+ * (swords 1.7 instead of 1.6, golden axe 1.1 instead of 1.0, stone hoe 2.0 while wooden
+ * hoes were 1.1, ...), which made the bot attack before its cooldown had recovered and
+ * therefore lose damage on every hit.
+ */
+export const attackSpeeds: Record<string, number> = (() => {
+  const speeds: Record<string, number> = { other: 4.0 };
+  for (const [name, stats] of Object.entries(WEAPON_STATS)) {
+    if (stats.damage > 0) speeds[name] = stats.attackSpeed;
+  }
+  return speeds;
+})();
 
+/** Attack speed for an item name (falls back to the unarmed speed of 4.0). */
+export function getAttackSpeed(weaponName?: string | null): number {
+  return getWeaponStats(weaponName).attackSpeed;
+}
 
 export class Cooldown {
     weaponName: string;
@@ -50,9 +36,7 @@ export class Cooldown {
     }
 
     getAttackSpeed(weaponName: string) {
-        if (!weaponName) return attackSpeeds.other;
-        // @ts-expect-error
-        return attackSpeeds[weaponName] || attackSpeeds.other;
+        return getAttackSpeed(weaponName);
     }
 
     clamp(x: number, min: number, max: number) {
@@ -60,19 +44,20 @@ export class Cooldown {
         if (x > max) return max;
         return x;
     }
+
+    /** Ticks needed for a full-charge hit with this weapon. */
     getCooldown(weaponName: string) {
-        const speed = this.getAttackSpeed(weaponName);
-        return Math.floor((1 / speed) * 20);
+        return attackCooldownTicks(this.getAttackSpeed(weaponName));
     }
 
-    getDamageMultiplier(weaponName: string) {
-        const speed = this.getAttackSpeed(weaponName);
-        const damageMul = 0.2 + Math.pow((speed + 0.5) / ((1 / speed) * 20), 2) * 0.8;
-        return this.clamp(damageMul, 0.2, 1.0);
+    /**
+     * Damage multiplier at `ticks` since the last attack.
+     * Vanilla: 0.2 + 0.8 * ((ticks + 0.5) / T)^2, clamped to [0.2, 1].
+     */
+    getDamageMultiplier(weaponName: string, ticks: number = this.getCooldown(weaponName)) {
+        return damageMultiplier(ticks, this.getAttackSpeed(weaponName));
     }
 }
-
-
 
 export abstract class MaxDamageOffset {
     minDmg: number;
@@ -87,53 +72,43 @@ export abstract class MaxDamageOffset {
     abstract getTicks(item: Item): number;
 }
 
-
-
+/**
+ * 1.9+ attack cooldown: wait for the weapon's full-charge window, plus an optional random
+ * offset (0 by default) used by some servers/clients to desynchronise clicks.
+ */
 export class NewPVPTicks extends MaxDamageOffset {
     override getTicks(item: Item) {
-        const heldItem = item;
-        const cooldown = Cooldown.prototype.getCooldown(!!heldItem ? heldItem.name : "other");
-        const ticks = Math.floor(Math.random() * (this.maxDmg - this.minDmg) + this.minDmg) + cooldown;
-        return Math.max(1, ticks);
+        const cooldown = attackCooldownTicks(getAttackSpeed(item?.name));
+        const offset =
+            this.maxDmg > this.minDmg ? Math.floor(Math.random() * (this.maxDmg - this.minDmg) + this.minDmg) : 0;
+        return Math.max(1, cooldown + offset);
     }
 }
 
+/**
+ * 1.8 combat (no attack cooldown): click at a target CPS.
+ * Returns the number of ticks to wait before the next click.
+ */
 export class OldPVPTicks extends MaxDamageOffset {
     private lastAttackTime: number = 0;
-    
+
     public constructor(bot: Bot, public cps: number) {
-        super(bot, 0, 0); // Min/max damage offset doesn't apply in 1.7 PVP
+        super(bot, 0, 0); // Min/max damage offset doesn't apply in 1.8 PVP
+        this.cps = Math.min(30, Math.max(1, cps || 15));
     }
-    
-    override getTicks(item: Item): number {
-        // Convert CPS (clicks per second) to ticks between attacks
-        // For fractional precision, we use the exact value rather than flooring
-        const ticksBetweenAttacks = 20 / this.cps;
-        
-        // Get current bot tick time
-        const currentTime = this.bot.time.age;
-        
-        // Calculate time since last attack
+
+    override getTicks(_item: Item): number {
+        const ticksBetweenAttacks = Math.max(1, 20 / this.cps);
+        const currentTime = this.bot.time?.age ?? 0;
         const timeSinceLastAttack = currentTime - this.lastAttackTime;
-        
-        // Use probability to simulate partial CPS values
-        // Higher CPS means higher chance of clicking this tick
-        const clickProbability = this.cps / 20;
-        const shouldClick = Math.random() < clickProbability;
-        
-        // If enough time has passed since last attack (at least 1 tick)
-        // AND either we're due for a click based on CPS timing or probability says we should click
-        if (timeSinceLastAttack >= 1 && 
-            (timeSinceLastAttack >= ticksBetweenAttacks || shouldClick)) {
+
+        if (timeSinceLastAttack >= 1 && Math.random() < this.cps / 20) {
             this.lastAttackTime = currentTime;
-            return 0; // Attack immediately
+            return 0; // attack immediately
         }
-        
-        // Random small variance to avoid perfectly regular patterns
-        const variance = Math.random() * 0.2 - 0.1; // ±10% variance
+
+        const variance = Math.random() * 0.2 - 0.1; // ±10%
         const nextTickDelay = Math.max(1, Math.floor(ticksBetweenAttacks * (1 + variance)));
-        
-        // Return remaining ticks until next possible attack
         return Math.max(1, nextTickDelay - timeSinceLastAttack);
     }
 }

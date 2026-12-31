@@ -1,6 +1,5 @@
 import { AABB, AABBUtils } from "@nxg-org/mineflayer-util-plugin";
 import type { Entity } from "prismarine-entity";
-import type { Bot } from "mineflayer";
 import { Vec3 } from "vec3";
 
 const PI = Math.PI;
@@ -78,7 +77,9 @@ export function getTargetYaw(origin: Vec3, destination: Vec3) {
 
 export function getPremonition(startPosition: Vec3, targetPosition: Vec3, speed: Vec3, totalTicks: number) {
     totalTicks = totalTicks + Math.ceil(totalTicks / 10);
-    const newTarget = targetPosition;
+    // Clone: the previous implementation mutated the caller's position (and therefore the
+    // entity's own Vec3 instance), corrupting every later distance/aim calculation.
+    const newTarget = targetPosition.clone();
     for (let i = 0; i < totalTicks; i++) {
         newTarget.add(speed);
     }
@@ -120,7 +121,10 @@ export function vectorMagnitude(vec: Vec3): number {
 }
 
 export function VoToVox(vec: Vec3, mag?: number): number {
-    return mag ? Math.sqrt(mag * mag - vec.y * vec.y) : Math.sqrt(Math.pow(vectorMagnitude(vec), 2) - vec.y * vec.y);
+    // Clamp instead of returning NaN: `mag < |vec.y|` means the requested speed cannot be reached
+    // along this direction at all, and combat should degrade to a shallower shot rather than throw.
+    const total = mag ?? vectorMagnitude(vec);
+    return Math.sqrt(Math.max(0, total * total - vec.y * vec.y));
 }
 
 //Scuffed.
@@ -136,7 +140,7 @@ export function yawPitchAndSpeedToDir(yaw: number, pitch: number, speed: number)
     return new Vec3(x * allRatio, y, z * allRatio);
 }
 
-// TODO: make it not throw NaN.
+/** Split a velocity vector into a notchian speed pair; never returns NaN. */
 export function notchianVel(vec: Vec3, Vo?: number, Vox?: number): { Vo: number; Vox: number; vel: Vec3 } {
     if (Vo && Vox) {
         return { Vo, Vox, vel: new Vec3(vec.x * (Vox / Vo), vec.y, vec.z * (Vox / Vo)) };
@@ -146,6 +150,10 @@ export function notchianVel(vec: Vec3, Vo?: number, Vox?: number): { Vo: number;
     } else {
         // console.log(vec)
         const Vo = vectorMagnitude(vec);
+        if (Vo === 0) {
+            // Avoid NaN: a stationary vector has no direction to normalise.
+            return { Vo: 0, Vox: 0, vel: new Vec3(0, 0, 0) };
+        }
         const Vox = VoToVox(vec);
         // console.log(Math.pow(Vo, 2), vec.y * vec.y)
         return { Vo, Vox, vel: new Vec3(vec.x * (Vox / Vo), vec.y, vec.z * (Vox / Vo)) };
@@ -164,9 +172,30 @@ export function movingAt(origin: Vec3, destination: Vec3, velocity: Vec3, maxOff
     return Math.abs(dirToYawAndPitch(velocity.normalize()).yaw - getTargetYaw(origin, destination)) < maxOffset;
 }
 
+/**
+ * Eye position of an entity.
+ *
+ * Vanilla interaction reach and line of sight are measured from the eyes. mineflayer
+ * exposes `eyeHeight` for the local player; for other entities it is approximated from the
+ * hitbox height, which is what the previous `origin.height` usage got wrong (it used the
+ * top of the head).
+ */
+export function getEyePosition(entity: Entity): Vec3 {
+    const eyeHeight = (entity as Entity & { eyeHeight?: number }).eyeHeight;
+    if (typeof eyeHeight === "number" && Number.isFinite(eyeHeight)) {
+        return entity.position.offset(0, eyeHeight, 0);
+    }
+    return entity.position.offset(0, entity.height * 0.9, 0);
+}
+
 export function lookingAt(origin: Entity, target: Entity, maxDistance?: number): boolean {
     const dir = yawPitchAndSpeedToDir(origin.yaw, origin.pitch, 1);
-    return lookingAtFromRay(origin.position.offset(0, origin.height, 0), AABBUtils.getEntityAABBRaw({position: target.position, height: target.height, width: target.width ?? 0.6}), dir, maxDistance)
+    return lookingAtFromRay(
+        getEyePosition(origin),
+        AABBUtils.getEntityAABBRaw({ position: target.position, height: target.height, width: target.width ?? 0.6 }),
+        dir,
+        maxDistance
+    );
 
 }
 

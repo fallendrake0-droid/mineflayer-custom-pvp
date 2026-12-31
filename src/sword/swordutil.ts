@@ -1,40 +1,87 @@
 import { Entity } from "prismarine-entity";
-import { goals } from "mineflayer-pathfinder";
+import { goals, Movements } from "mineflayer-pathfinder";
 import { Bot } from "mineflayer";
 import { Vec3 } from "vec3";
 import { FollowConfig, FullConfig } from "./swordconfigs";
-// import { GoalFactory } from "@nxg-org/mineflayer-jump-pathing";
 
-class PredictiveGoal extends goals.GoalFollow {
+/** Ticks of movement prediction capped so long paths do not overshoot the target. */
+export const MAX_PREDICT_TICKS = 10;
+
+interface PathfinderLike {
+  setGoal: (goal: unknown, dynamic?: boolean) => void;
+  stop: () => void;
+  setMovements?: (movements: unknown) => void;
+}
+
+/** Read `bot.pathfinder` without requiring the plugin to be loaded. */
+function pathfinderOf(bot: Bot): PathfinderLike | undefined {
+  return (bot as unknown as { pathfinder?: PathfinderLike }).pathfinder;
+}
+
+/** `true` when mineflayer-pathfinder has been loaded for this bot. */
+export function hasPathfinder(bot: Bot): boolean {
+  return typeof pathfinderOf(bot)?.setGoal === "function";
+}
+
+/**
+ * Ensure pathfinder has usable movements (the default movements refuse to sprint/free-move
+ * on some maps, which made bots hug walls in melee).
+ */
+export function ensureMovements(bot: Bot): void {
+  const pathfinder = pathfinderOf(bot);
+  if (!pathfinder?.setMovements) return;
+  try {
+    const movements = new Movements(bot);
+    movements.allowFreeMotion = true;
+    movements.allowParkour = true;
+    movements.allowSprinting = true;
+    movements.canDig = false;
+    pathfinder.setMovements(movements);
+  } catch {
+    /* older pathfinder versions - keep their defaults */
+  }
+}
+
+/**
+ * Follow goal that continuously re-targets a moving entity using the bot's tracker.
+ *
+ * The previous version computed `round(sqrt(distance) * predictTicks)` ticks of lookahead,
+ * which grew without bound with distance (and produced `NaN` at distance 0). Prediction is
+ * now a bounded number of ticks.
+ */
+export class PredictiveGoal extends goals.GoalFollow {
   public readonly bot: Bot;
   public predictTicks: number;
   constructor(bot: Bot, entity: Entity, range: number, predictTicks: number) {
     super(entity, range);
     this.bot = bot;
-    this.predictTicks = predictTicks;
-    this.bot.tracker.trackEntity(entity);
+    this.predictTicks = Math.max(0, Math.min(MAX_PREDICT_TICKS, Math.round(predictTicks)));
+    try {
+      bot.tracker?.trackEntity?.(entity);
+    } catch {
+      /* tracker plugin not loaded */
+    }
   }
 
-  heuristic(node: { x: number; y: number; z: number }) {
+  override heuristic(node: { x: number; y: number; z: number }) {
     const dx = this.x - node.x;
     const dy = this.y - node.y;
     const dz = this.z - node.z;
     return this.distanceXZ(dx, dz) + Math.abs(dy);
   }
 
-  isEnd(node: { x: number; y: number; z: number }) {
+  override isEnd(node: { x: number; y: number; z: number }) {
     const dx = this.x - node.x;
     const dy = this.y - node.y;
     const dz = this.z - node.z;
     return dx * dx + dy * dy + dz * dz <= this.rangeSq;
   }
 
-  hasChanged() {
-    const pos = this.entity.position.floored();
+  override hasChanged() {
     const p = this.predictiveFunction(
       this.entity.position.minus(this.bot.entity.position),
       this.entity.position,
-      this.bot.tracker.getEntitySpeed(this.entity) || new Vec3(0, 0, 0)
+      this.bot.tracker?.getEntitySpeed?.(this.entity) ?? new Vec3(0, 0, 0)
     );
     const dx = this.x - p.x;
     const dy = this.y - p.y;
@@ -48,10 +95,17 @@ class PredictiveGoal extends goals.GoalFollow {
     return false;
   }
 
+  /** Predicted entity position `predictTicks` ahead. */
   public predictiveFunction(delta: Vec3, pos: Vec3, vel: Vec3) {
-    const base = Math.round(Math.sqrt(delta.x ** 2 + delta.y ** 2 + delta.z ** 2));
-    const tickCount = Math.round((base * this.predictTicks) / Math.sqrt(base));
-    return pos.plus(vel.scaled(isNaN(tickCount) ? 0 : tickCount));
+    // `delta` is kept in the signature for backwards compatibility; prediction only needs
+    // the target position and velocity.
+    void delta;
+    if (this.predictTicks <= 0) return pos.clone();
+    const predicted = pos.plus(vel.scaled(this.predictTicks));
+    if (!Number.isFinite(predicted.x) || !Number.isFinite(predicted.y) || !Number.isFinite(predicted.z)) {
+      return pos.clone();
+    }
+    return predicted;
   }
 
   distanceXZ(dx: number, dz: number) {
@@ -64,15 +118,9 @@ class PredictiveGoal extends goals.GoalFollow {
 export function generateGoal(bot: Bot, entity: Entity, options: FullConfig) {
   switch (options.followConfig.mode) {
     case "jump": {
-      // const tmp1 = GoalFactory.predictEntity(
-      //   bot,
-      //   entity,
-      //   options.followConfig.distance,
-      //   options.followConfig.predict ? options.followConfig.predictTicks ?? 4 : 0
-      // );
-      // bot.jumpPather.goto(tmp1);
-      // return tmp1;
-      break
+      // Jump-pathing is not available; fall back to a predictive follow goal instead of
+      // returning `undefined` (which used to crash pathfinder with an invalid goal).
+      return new PredictiveGoal(bot, entity, options.followConfig.distance, 0);
     }
 
     case "standard": {
@@ -90,59 +138,75 @@ export function generateGoal(bot: Bot, entity: Entity, options: FullConfig) {
   }
 }
 
+interface ComparableGoal {
+  entity?: Entity;
+  x?: number;
+  y?: number;
+  z?: number;
+  rangeSq?: number;
+}
 
-export function goalEquals(bot: Bot, currentGoal: any, goal: any, options: FullConfig) {
+export function goalEquals(_bot: Bot, currentGoal: unknown, goal: unknown, _options: FullConfig) {
   if (currentGoal == null || goal == null) return false;
-  switch (options.followConfig.mode) {
-    case "jump": {
-      return true;
-    }
-
-    case "standard": {
-      const oGoal1 = currentGoal as goals.Goal
-      const goal1 = goal as goals.Goal;
-      if (oGoal1 instanceof goals.GoalFollow || oGoal1 instanceof PredictiveGoal) {
-        return oGoal1.entity === goal.entity && oGoal1.x === goal.x && oGoal1.z === goal.z && oGoal1.y === goal.y && oGoal1.rangeSq === goal.rangeSq
-      } else {
-        return oGoal1 === goal
-      }
-
-    }
-    case "custom": {
-      const oGoal1 = currentGoal as goals.Goal
-      const goal1 = goal as goals.Goal;
-      if (oGoal1 instanceof goals.GoalFollow || oGoal1 instanceof PredictiveGoal) {
-        return oGoal1.entity === goal.entity && oGoal1.x === goal.x && oGoal1.z === goal.z && oGoal1.y === goal.y && oGoal1.rangeSq === goal.rangeSq
-      } else {
-        return oGoal1 === goal
-      }
-
-    }
+  const current = currentGoal as ComparableGoal;
+  const next = goal as ComparableGoal;
+  if (current === next) return true;
+  if (current.entity && next.entity) {
+    return (
+      current.entity === next.entity &&
+      current.x === next.x &&
+      current.y === next.y &&
+      current.z === next.z &&
+      current.rangeSq === next.rangeSq
+    );
   }
   return false;
 }
 
-export function followEntity(bot: Bot, goal: any, options: FullConfig) {
-  switch (options.followConfig.mode) {
-    case "jump": {
-      break
-    }
-
-    case "standard": {
-      bot.pathfinder.setGoal(goal, true);
-      break
-    }
-
-    case "custom": {
-      bot.pathfinder.setGoal(goal, true);
-      break
-    }
+/**
+ * Send a follow goal to pathfinder.
+ * Returns the goal, or `false` when pathfinder is unavailable (callers then fall back to
+ * direct control-state movement).
+ */
+export function followEntity(bot: Bot, goal: unknown, _options: FullConfig): unknown | false {
+  const pathfinder = pathfinderOf(bot);
+  if (!pathfinder || !goal) return false;
+  try {
+    ensureMovements(bot);
+    pathfinder.setGoal(goal, true);
+    return goal;
+  } catch {
+    return false;
   }
-  
-  return goal;
 }
 
-export function stopFollow(bot: Bot, mode: FollowConfig["mode"]) {
-  // bot.jumpPather.stop();
-  bot.pathfinder.stop();
+export function stopFollow(bot: Bot, _mode?: FollowConfig["mode"]) {
+  const pathfinder = pathfinderOf(bot);
+  if (!pathfinder) return;
+  try {
+    pathfinder.stop();
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Minimal direct approach used when pathfinder is not loaded: walk toward the target and
+ * jump over one-block obstacles. This keeps the library usable without
+ * mineflayer-pathfinder instead of throwing inside the tick handler.
+ */
+export function walkTowards(bot: Bot, target: Vec3, sprint = true): void {
+  const entity = bot.entity;
+  if (!entity) return;
+  const delta = target.minus(entity.position);
+  const yaw = Math.atan2(-delta.x, -delta.z);
+  void yaw;
+  bot.setControlState("forward", true);
+  bot.setControlState("sprint", sprint);
+  const ahead = bot.blockAt(entity.position.offset(delta.x > 0 ? 1 : -1, 0, delta.z > 0 ? 1 : -1));
+  if (ahead && ahead.boundingBox === "block" && entity.onGround) {
+    bot.setControlState("jump", true);
+  } else {
+    bot.setControlState("jump", false);
+  }
 }

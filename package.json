@@ -1,12 +1,14 @@
 {
   "name": "@nxg-org/mineflayer-custom-pvp",
-  "version": "1.7.16",
-  "description": "Intermediate functionality for bow and sword pvp.",
+  "version": "2.0.0",
+  "description": "Advanced, version-aware melee (sword/axe/spear/mace) and projectile (bow/crossbow/trident) PvP for mineflayer bots.",
   "keywords": [
     "mineflayer",
     "mineflayer-pvp",
     "mineflayer-plugin",
-    "mineflayer-custom-pvp"
+    "mineflayer-custom-pvp",
+    "pvp",
+    "combat"
   ],
   "repository": {
     "type": "git",
@@ -16,26 +18,77 @@
   "author": "generel_schwerz",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
+  "files": [
+    "lib/**/*.js",
+    "lib/**/*.d.ts",
+    "lib/**/*.js.map",
+    "README.md",
+    "COMPATIBILITY.md",
+    "AUDIT.md",
+    "docs/**/*.md",
+    "examples/**/*.js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "npx tsc",
-    "prepublish": "npm run build",
-    "ts:test": "ts-node -T example/example.ts",
-    "js:test": "node --trace-warnings example/example.js"
+    "clean": "node -e \"for (const d of ['lib','test-build']) require('node:fs').rmSync(d,{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json && node scripts/cjs-interop.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\"",
+    "pretest": "npm run build && tsc -p tsconfig.test.json",
+    "test": "node --test \"test-build/test/*.test.js\"",
+    "prepublishOnly": "npm run clean && npm run build && npm run test",
+    "example:basic": "node examples/basic.js",
+    "example:sword": "node examples/sword.js",
+    "test:only": "node --test \"test-build/test/*.test.js\"",
+    "example:axe": "node examples/axe.js",
+    "example:bow": "node examples/bow.js",
+    "example:defensive": "node examples/defensive.js",
+    "example:multi": "node examples/multi-bot.js",
+    "lint:fix": "eslint --fix \"src/**/*.ts\" \"test/**/*.ts\"",
+    "trainer": "node lib/training/cli.js dashboard",
+    "trainer:live": "node lib/training/cli.js live",
+    "trainer:summary": "node lib/training/cli.js summary",
+    "trainer:drills": "node lib/training/cli.js drills",
+    "world:build": "npm run build && node lib/world/cli.js build",
+    "world:validate": "npm run build && node lib/world/cli.js validate",
+    "world:report": "npm run build && node lib/world/cli.js report"
   },
   "dependencies": {
-    "@nxg-org/mineflayer-smooth-look": "^1.0.3",
-    "@nxg-org/mineflayer-tracker": "^1.1.1",
-    "@nxg-org/mineflayer-trajectories": "^1.2.0",
-    "@nxg-org/mineflayer-util-plugin": "^1.8.4",
+    "@nxg-org/mineflayer-tracker": "^1.3.2",
+    "@nxg-org/mineflayer-trajectories": "^1.2.1",
+    "@nxg-org/mineflayer-util-plugin": "^1.9.4",
     "mineflayer-pathfinder": "^2.4.5"
   },
+  "peerDependencies": {
+    "@nxg-org/mineflayer-smooth-look": ">=1.0.3",
+    "mineflayer": ">=4.20.0"
+  },
+  "peerDependenciesMeta": {
+    "@nxg-org/mineflayer-smooth-look": {
+      "optional": true
+    },
+    "mineflayer": {
+      "optional": true
+    }
+  },
   "devDependencies": {
-    "@nxg-org/mineflayer-custom-pvp": "file:.",
-    "mineflayer": "^4.18.0",
+    "@nxg-org/mineflayer-smooth-look": "^1.2.4",
+    "@types/node": "^22.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "@typescript-eslint/parser": "^8.0.0",
+    "eslint": "^9.0.0",
+    "mineflayer": "^4.39.1",
+    "minecraft-protocol": "^1.68.0",
     "prismarine-block": "^1.23.0",
     "prismarine-entity": "^2.6.0",
     "prismarine-item": "^1.18.0",
-    "typescript": "^4.5.2",
+    "prismarine-registry": "^1.10.0",
+    "typescript": "^5.6.0",
     "vec3": "^0.1.10"
+  },
+  "bin": {
+    "pvp-trainer": "lib/training/cli.js"
   }
 }

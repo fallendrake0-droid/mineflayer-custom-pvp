@@ -1,21 +1,39 @@
-const { createBot } = require("mineflayer");
-const {default: customPVP} = require("../lib");
-const { Movements, pathfinder } = require("mineflayer-pathfinder");
+'use strict';
 
-let target = null;
+/**
+ * Basic example: load the plugin and drive combat from chat commands.
+ *
+ *   node examples/basic.js <host> [port] [version]
+ *
+ * In game, say:
+ *   sword <player>   -> melee combat
+ *   bow <player>     -> ranged combat
+ *   stop             -> stop everything
+ *   status           -> print the compatibility report and current config
+ *   config <json>    -> e.g. config {"combat":{"aggression":0.9}}
+ */
 
-const bot = createBot({
-  username: `pvp_testing`,
-  host: process.argv[2],
-  port: Number(process.argv[3]) || 25565,
-  version: process.argv[4],
+const mineflayer = require('mineflayer');
+const customPVP = require('../lib'); // `require()` returns the plugin function
+const { pathfinder, Movements } = require('mineflayer-pathfinder');
+
+const host = process.argv[2] || 'localhost';
+const port = Number(process.argv[3]) || 25565;
+const version = process.argv[4] || false;
+
+const bot = mineflayer.createBot({
+  host,
+  port,
+  version,
+  username: process.env.MC_USERNAME || 'custom-pvp-bot',
+  auth: process.env.MC_AUTH || 'offline',
 });
 
+bot.loadPlugin(pathfinder);
+bot.loadPlugin(customPVP);
 
-bot.once("spawn", async () => {
-  bot.physics.yawSpeed = 50;
-  bot.loadPlugin(customPVP);
-  bot.loadPlugin(pathfinder);
+bot.once('spawn', () => {
+  bot.pvp.updateConfig({ combat: { aggression: 0.7 } });
 
   const moves = new Movements(bot);
   moves.allowFreeMotion = true;
@@ -23,97 +41,78 @@ bot.once("spawn", async () => {
   moves.allowSprinting = true;
   bot.pathfinder.setMovements(moves);
 
-  bot.bowpvp.useOffhand = false;
-
-  await bot.waitForTicks(20);
-  bot.chat('/register rocky1928 rocky1928')
+  console.log(`[pvp] connected to ${host}:${port} as ${bot.username} (Minecraft ${bot.version})`);
+  console.log(`[pvp] ${bot.pvp.compat.summary()}`);
 });
 
-
-bot._client.on("end", console.log)
-bot._client.on("error", console.log)
-bot.on("kicked", console.log);
-bot.on("error", console.log);
-bot.on("chat", handleChat);
-
-
-async function equipItem(item, offhand=false) {
-  const handPos =  offhand ? "off-hand" : "hand"
-  const itemToEquip = bot.util.inv.getAllItemsExceptCurrent(handPos).find((e) => e.name === item);
-  if (itemToEquip) {
-    await bot.util.inv.customEquip(itemToEquip,handPos);
+bot.on('pvpCompatibility', (report) => {
+  if (report.warnings.length > 0) {
+    for (const warning of report.warnings) console.warn(`[pvp] warning: ${warning}`);
   }
+});
 
-}
-
-async function fight() {
-  target = bot.nearestEntity((e) => e.type === "player" && !e.username?.includes("pvp-testing"));
-  if (!target) return console.log("no target");
-  await equipItem("shield", true);
-  bot.swordpvp.attack(target);
-}
-
-async function handleChat(username, message) {
-
+bot.on('chat', async (username, message) => {
   if (username === bot.username) return;
+  const [command, ...rest] = message.trim().split(' ');
+  const argument = rest.join(' ');
 
-  const args = message.split(" ");
-  switch (args[0]) {
-
-    // all of these shoot the named projectile.
-    case "bow":
-    case "crossbow":
-    case "trident":
-    case "ender_pearl":
-    case "splash_potion":
-    case "snowball":
-    case "egg":
-    case "crossbow_firework":
-      bot.bowpvp.stop();
-      target = bot.nearestEntity((e) => (e.username || e.name).startsWith(args[1]));
-      if (!target) return;
-      bot.bowpvp.attack(target, args[0]);
-      break;
-
-    case "sword":
-      bot.on("physicsTick", fight);
-      break;
-
-    case "rangestop":
-      bot.bowpvp.stop();
-      break;
-
-    case "swordstop":
-      bot.removeListener("physicsTick", fight);
-      bot.swordpvp.stop();
-      break;
-
-    case "clear":
-      console.clear();
-      break;
-
-    case "defend":
-      defend = true;
-      await equipShield();
-      break;
-
-    case "defendstop":
-      defend = false;
-      break;
-
-    case "packetmode":
-      bot.swordpvp.options.critConfig.enabled = args[1] === "enable";
-      bot.swordpvp.options.critConfig.mode = args[1] === "enable" ? "packet" : "manual";
-      break;
-
-    case "shieldmode":
-      bot.swordpvp.options.shieldConfig.enabled = args[1] === "enable";
-      bot.swordpvp.options.shieldConfig.mode = args[1] === "enable" ? "packet" : "manual";
-      break;
-
-    case "pos":
-      bot.chat(`${bot.entity.position}`);
-      break;
+  try {
+    switch (command) {
+      case 'sword': {
+        const target = findPlayer(argument);
+        if (!target) return bot.chat('target not found');
+        await bot.pvp.attack(target);
+        bot.chat(`engaging ${target.username ?? target.name} in melee`);
+        break;
+      }
+      case 'bow': {
+        const target = findPlayer(argument);
+        if (!target) return bot.chat('target not found');
+        await bot.pvp.attackRanged(target, 'bow');
+        bot.chat(`shooting at ${target.username ?? target.name}`);
+        break;
+      }
+      case 'engage': {
+        const target = findPlayer(argument);
+        if (!target) return bot.chat('target not found');
+        await bot.pvp.engage(target);
+        bot.chat(`engaging ${target.username ?? target.name} (${bot.pvp.chooseStyle(target)})`);
+        break;
+      }
+      case 'stop':
+        bot.pvp.stop();
+        bot.chat('stopped');
+        break;
+      case 'status':
+        bot.chat(bot.pvp.compat.summary());
+        console.log(JSON.stringify(bot.pvp.config, null, 2));
+        break;
+      case 'config':
+        try {
+          bot.pvp.updateConfig(JSON.parse(argument));
+          bot.chat('config updated');
+        } catch (error) {
+          bot.chat(`config rejected: ${error.message}`);
+        }
+        break;
+      default:
+        break;
+    }
+  } catch (error) {
+    console.error('[pvp] command failed:', error);
+    bot.chat(`error: ${error.message}`);
   }
+});
+
+function findPlayer(name) {
+  if (!name) {
+    // No name given: let the controller pick the best target.
+    return bot.pvp.selectTarget();
+  }
+  const player = bot.players[name];
+  return player && player.entity ? player.entity : null;
 }
 
+bot.on('kicked', (reason) => console.warn('[pvp] kicked:', reason));
+bot.on('error', (error) => console.error('[pvp] error:', error.message));
+bot.on('end', (reason) => console.log('[pvp] disconnected:', reason));

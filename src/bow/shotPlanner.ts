@@ -1,205 +1,233 @@
 import { Bot } from "mineflayer";
-import { AABBComponents, BasicShotInfo, ShotFactory, InterceptFunctions } from "@nxg-org/mineflayer-trajectories";
-import { degreesToRadians, getTargetYaw } from "../calc/mathUtils";
+import { AABBComponents, BasicShotInfo, InterceptFunctions, ShotFactory } from "@nxg-org/mineflayer-trajectories";
 import { Vec3 } from "vec3";
-import { AABBUtils } from "@nxg-org/mineflayer-util-plugin";
+import { getTargetYaw } from "../calc/mathUtils";
+import {
+  ShotSolution,
+  TargetBox,
+  getProjectilePhysics,
+  solveIntercept,
+  solveShot,
+} from "../combat/projectile";
 
-const emptyVec = new Vec3(0, 0, 0);
-const dv = Math.PI / 360;
-const PIOver2 = Math.PI / 2;
 const PIOver3 = Math.PI / 3;
 
-type pitchAndTicks = { pitch: number; ticks: number };
-type CheckShotInfo = { yaw: number; pitch: number; ticks: number; shift?: boolean };
 export type CheckedShot = { hit: boolean; yaw: number; pitch: number; ticks: number; shotInfo: BasicShotInfo | null };
+
+export interface ShotPlannerOptions {
+  /** Ticks between full aim re-solves (the planner caches in between). */
+  cacheTicks: number;
+  /** Aim heights (fraction of the target's hitbox) tried, in order, until one is unobstructed. */
+  aimHeightRatios: number[];
+  /** Extra hitbox tolerance in blocks for the cheap solver. */
+  margin: number;
+  /** Maximum simulated flight time in ticks. */
+  maxTicks: number;
+}
+
+export const DEFAULT_SHOT_PLANNER_OPTIONS: ShotPlannerOptions = Object.freeze({
+  cacheTicks: 2,
+  aimHeightRatios: [0.6, 0.75, 0.45, 0.9, 0.3],
+  margin: 0.35,
+  maxTicks: 120,
+});
+
+interface CachedPlan {
+  key: string;
+  tick: number;
+  result: CheckedShot | null;
+}
+
+/**
+ * Planning shots for bows, crossbows and throwables.
+ *
+ * Rewritten around {@link solveShot} / {@link solveIntercept}: the analytic ballistic
+ * solution plus a handful of simulations replaces the previous exhaustive scan of ~1440
+ * pitches per call, and the result is validated against the real world with a single
+ * `ShotFactory` trajectory (which the old code also did, but up to 1440 times).
+ *
+ * The public methods of the previous implementation are preserved for compatibility.
+ */
 export class ShotPlanner {
   public weapon: string = "bow";
   private intercepter: InterceptFunctions;
-  constructor(private bot: Bot) {
+  private options: ShotPlannerOptions;
+  private cache: CachedPlan | null = null;
+  private planningTick = 0;
+
+  constructor(private bot: Bot, options: Partial<ShotPlannerOptions> = {}) {
     this.intercepter = new InterceptFunctions(bot);
+    this.options = { ...DEFAULT_SHOT_PLANNER_OPTIONS, ...options };
   }
 
-  private isShotValid(shotInfo1: CheckedShot | BasicShotInfo, target: Vec3, pitch: number) {
-    let shotInfo = (shotInfo1 as CheckedShot).shotInfo;
-    if (!shotInfo) shotInfo = shotInfo1 as BasicShotInfo;
-    //@ts-expect-error
-    if (shotInfo.shotInfo) shotInfo = shotInfo.shotInfo as BasicShotInfo;
-    if (!shotInfo) return false;
-    if (shotInfo.blockingBlock && pitch > PIOver3) {
-      return shotInfo.blockingBlock.position.y <= target.y - 1;
-    } else {
-      return shotInfo.intersectPos && !shotInfo.blockingBlock;
-    }
+  setOptions(options: Partial<ShotPlannerOptions>): void {
+    this.options = { ...this.options, ...options };
+    this.cache = null;
+  }
+
+  /** Advance the internal clock; called once per physics tick by the projectile controller. */
+  noteTick(tick: number): void {
+    this.planningTick = tick;
+  }
+
+  /** Drop the cached plan (call after equipping a different weapon). */
+  invalidate(): void {
+    this.cache = null;
+  }
+
+  /** Eye (launch) position of the bot. */
+  private getOrigin(): Vec3 {
+    const eyeHeight = (this.bot.entity as unknown as { eyeHeight?: number }).eyeHeight;
+    const height = typeof eyeHeight === "number" && Number.isFinite(eyeHeight) ? eyeHeight : 1.62;
+    return this.bot.entity.position.offset(0, height, 0);
+  }
+
+  private toBox(target: AABBComponents): TargetBox {
+    return {
+      position: { x: target.position.x, y: target.position.y, z: target.position.z },
+      height: target.height,
+      width: target.width ?? 0.6,
+    };
   }
 
   /**
-   * Better optimization. Still about 5x more expensive than hawkeye (no clue what I did) but its more accurate so whatever.
-   *
-   * Note: The increased cost comes from the increased checks made (1440 vs 100). This will be fixed.
-   *
-   * @param target
-   * @param avgSpeed
-   * @param pitch
-   * @returns {CheckedShot} the shot.
+   * Validate a solver solution with the real projectile simulation (block collisions included).
+   * Returns `null` when a block intercepts the path or the target is missed.
    */
-  shotToEntity(target: AABBComponents, avgSpeed: Vec3 = emptyVec, pitch: number = -PIOver2): CheckedShot | null {
-    const yaw = getTargetYaw(this.bot.entity.position, target.position);
-    while (pitch < PIOver2) {
-      const initInfo = this.getNextShot(target, yaw, pitch);
-      pitch = initInfo.pitch;
-      if (avgSpeed.equals(emptyVec)) {
-        const correctShot = this.checkForBlockIntercepts(target, initInfo);
-        if (this.isShotValid(correctShot, target.position, pitch)) return correctShot;
-        const yawShot = this.getAlternativeYawShots(target, initInfo);
-        if (this.isShotValid(yawShot, target.position, pitch)) return yawShot;
-      } else {
-        const newInfo = this.shiftTargetPositions(target, avgSpeed, initInfo);
-        for (const i of newInfo) {
-          const correctShot = this.checkForBlockIntercepts(i.target, ...i.info);
-          if (!correctShot.shotInfo) continue;
-          if (this.isShotValid(correctShot, i.target.position, pitch)) return correctShot;
-          const yawShot = this.getAlternativeYawShots(i.target, initInfo);
-          if (this.isShotValid(yawShot, i.target.position, pitch)) return yawShot;
-        }
-      }
+  private validate(target: AABBComponents, solution: ShotSolution): CheckedShot | null {
+    const shot = ShotFactory.fromPlayer(
+      {
+        position: this.bot.entity.position,
+        yaw: solution.yaw,
+        pitch: solution.pitch,
+        velocity: this.bot.entity.velocity,
+        onGround: this.bot.entity.onGround,
+      },
+      this.intercepter,
+      this.weapon
+    );
+    const hit = shot.hitsEntity(target, { yawChecked: false, blockCheck: true })?.shotInfo;
+    if (!hit) return null;
+    if (!hit.intersectPos) return null;
+    return {
+      hit: true,
+      yaw: solution.yaw,
+      pitch: solution.pitch,
+      ticks: hit.totalTicks || solution.ticks,
+      shotInfo: hit,
+    };
+  }
+
+  private solve(target: AABBComponents, avgSpeed: Vec3): CheckedShot | null {
+    const origin = this.getOrigin();
+    const box = this.toBox(target);
+    const physics = getProjectilePhysics(this.weapon);
+
+    for (const ratio of this.options.aimHeightRatios) {
+      const options = {
+        maxTicks: this.options.maxTicks,
+        margin: this.options.margin,
+        aimHeightRatio: ratio,
+      };
+      const solution =
+        avgSpeed.x * avgSpeed.x + avgSpeed.y * avgSpeed.y + avgSpeed.z * avgSpeed.z > 1e-6
+          ? solveIntercept(origin, box, avgSpeed, physics, options)
+          : solveShot(origin, box, physics, options);
+      if (!solution) continue;
+      const validated = this.validate(target, solution);
+      if (validated) return validated;
     }
     return null;
   }
 
-  private shiftTargetPositions(target: AABBComponents, avgSpeed: Vec3, ...shotInfo: CheckShotInfo[]) {
-    avgSpeed.y = 0;
-    const newInfo = shotInfo.map((i) =>
-      i.shift ? target.position.clone().add(avgSpeed.scaled(i.ticks + 4)) : target.position
-    ); //weird monkey patch.
-    const allInfo: { target: AABBComponents; info: CheckShotInfo[] }[] = [];
-    for (const position of newInfo) {
-      const yaw = getTargetYaw(this.bot.entity.position, position);
-      const res = this.getAllPossibleShots({ position, height: target.height, width: target.width }, yaw);
-      const info = res.map((i) => {
-        return { yaw, pitch: i.pitch, ticks: i.ticks };
+  /**
+   * Solve a shot at a target.
+   *
+   * @param target target hitbox
+   * @param avgSpeed target velocity in blocks/tick (zero for a stationary target)
+   */
+  shotToEntity(target: AABBComponents, avgSpeed: Vec3 = new Vec3(0, 0, 0), pitch?: number): CheckedShot | null {
+    if (pitch !== undefined && Number.isFinite(pitch)) {
+      // Explicit pitch: validate just that one arc.
+      const yaw = getTargetYaw(this.bot.entity.position, target.position);
+      const solution = { yaw, pitch, ticks: 0, hitPosition: { ...target.position } };
+      return this.validate(target, solution);
+    }
+
+    const key = `${this.weapon}|${target.position.x.toFixed(2)},${target.position.y.toFixed(2)},${target.position.z.toFixed(2)}|${avgSpeed.x.toFixed(2)},${avgSpeed.y.toFixed(2)},${avgSpeed.z.toFixed(2)}|${this.bot.entity.position.x.toFixed(2)},${this.bot.entity.position.y.toFixed(2)},${this.bot.entity.position.z.toFixed(2)}`;
+
+    if (this.cache && this.cache.key === key && this.planningTick - this.cache.tick <= this.options.cacheTicks) {
+      return this.cache.result;
+    }
+
+    const result = this.solve(target, avgSpeed);
+    this.cache = { key, tick: this.planningTick, result };
+    return result;
+  }
+
+  /**
+   * @deprecated Use {@link shotToEntity}; kept for API compatibility.
+   * Returns the launch angles only (no hit validation).
+   */
+  public getNextShot(target: AABBComponents, yaw: number, minPitch: number = -Math.PI / 2): { yaw: number; pitch: number; ticks: number; shift?: boolean } {
+    const box = this.toBox(target);
+    const physics = getProjectilePhysics(this.weapon);
+    let best: ShotSolution | null = null;
+    for (const ratio of this.options.aimHeightRatios) {
+      const solution = solveShot(this.getOrigin(), box, physics, {
+        maxTicks: this.options.maxTicks,
+        margin: this.options.margin,
+        aimHeightRatio: ratio,
       });
-      allInfo.push({ target: { position, height: target.height, width: target.width }, info });
+      if (solution && !best) best = solution;
     }
-    return allInfo;
+    const baseYaw = Number.isFinite(yaw) ? yaw : getTargetYaw(this.bot.entity.position, target.position);
+    if (!best) return { yaw: baseYaw, pitch: NaN, ticks: NaN };
+    return {
+      yaw: baseYaw,
+      pitch: Math.max(minPitch, best.pitch),
+      ticks: best.ticks,
+      shift: best.pitch > PIOver3,
+    };
   }
 
-  public checkForBlockIntercepts(target: AABBComponents, ...shots: CheckShotInfo[]): CheckedShot {
-    for (const { pitch, ticks, yaw } of shots) {
-      const initShot = ShotFactory.fromPlayer(
-        {
-          position: this.bot.entity.position,
-          yaw,
-          pitch,
-          velocity: this.bot.entity.velocity,
-          onGround: this.bot.entity.onGround,
-        },
-        this.intercepter,
-        this.weapon
-      );
-      const shot = initShot.hitsEntity(target, { yawChecked: false, blockCheck: true })?.shotInfo;
-      if (!!shot && this.isShotValid(shot, target.position, Number(pitch)))
-        return { hit: true, yaw, pitch: Number(pitch), ticks, shotInfo: shot };
-    }
-    return { hit: false, yaw: NaN, pitch: NaN, ticks: NaN, shotInfo: null };
-  }
-
-  public getNextShot(target: AABBComponents, yaw: number, minPitch: number = -PIOver2): CheckShotInfo {
-    let shift: boolean = true;
-    let hittingData: pitchAndTicks[] = [];
-
-    for (let pitch = minPitch + dv; pitch < PIOver2; pitch += dv) {
-      if (pitch > PIOver3) shift = true;
-      const initShot = ShotFactory.fromPlayer(
-        {
-          position: this.bot.entity.position,
-          yaw,
-          pitch,
-          velocity: this.bot.entity.velocity,
-          onGround: this.bot.entity.onGround,
-        },
-        this.intercepter,
-        this.weapon
-      );
-      const shot = initShot.hitsEntity(target, { yawChecked: false, blockCheck: false })?.shotInfo;
-      if (!shot) continue;
-      if (!shot.intersectPos) {
-        if (hittingData.length !== 0) {
-          const pitch = hittingData.map((e) => e.pitch).reduce((a, b) => a + b) / hittingData.length; //monkeypatch to hit feet.
-          const ticks = Math.round(hittingData.map((e) => e.ticks).reduce((a, b) => a + b) / hittingData.length);
-          return { yaw, pitch, ticks, shift };
-        } else if (pitch > PIOver3 && shot.nearestDistance < 1) {
-          hittingData.push({ pitch, ticks: shot.totalTicks });
-        }
-        continue;
-      }
-      hittingData.push({ pitch, ticks: shot.totalTicks });
-    }
-    return { yaw: NaN, pitch: NaN, ticks: NaN };
-  }
-
-  public getAlternativeYawShots(target: AABBComponents, ...shots: CheckShotInfo[]): CheckedShot {
-    for (const { pitch, yaw: orgYaw } of shots) {
-      const yaws = AABBUtils.getEntityAABBRaw(target)
-        .toVertices()
-        .map((p) => getTargetYaw(this.bot.entity.position, p))
-        .sort((a, b) => orgYaw - Math.abs(a) - (orgYaw - Math.abs(b)));
-      let inbetween = [yaws.pop()!, yaws.pop()!];
-      inbetween = inbetween.map((y) => y + Math.sign(orgYaw - y) * 0.02);
-      for (const yaw of inbetween) {
-        const initShot = ShotFactory.fromShootingPlayer(
-          {
-            position: this.bot.entity.position,
-            yaw,
-            pitch,
-            velocity: this.bot.entity.velocity,
-            onGround: this.bot.entity.onGround,
-          },
-          this.intercepter,
-          this.weapon
-        );
-        const shot = initShot.hitsEntity(target, { yawChecked: false, blockCheck: true })?.shotInfo;
-        if (!!shot && (shot.intersectPos || (pitch > PIOver3 && shot.nearestDistance < 1))) {
-          return { hit: true, yaw, pitch, ticks: shot.totalTicks, shotInfo: shot };
-        }
-      }
-    }
-    return { hit: false, yaw: NaN, pitch: NaN, ticks: NaN, shotInfo: null };
-  }
-
-  //TODO: This is too expensive. Will aim at offset off foot instead of calc'ing all hits and averaging.
+  /**
+   * @deprecated Use {@link shotToEntity}; kept for API compatibility.
+   * Enumerates one candidate per aim height instead of scanning every pitch.
+   */
   public getAllPossibleShots(target: AABBComponents, yaw: number) {
-    let possibleShotData: CheckShotInfo[] = [];
-    let shift: boolean = true;
-    let hittingData: pitchAndTicks[] = [];
-
-    for (let pitch = -PIOver2; pitch < PIOver2; pitch += dv) {
-      if (pitch > PIOver3) shift = true;
-      const initShot = ShotFactory.fromPlayer(
-        {
-          position: this.bot.entity.position,
-          yaw,
-          pitch,
-          velocity: this.bot.entity.velocity,
-          onGround: this.bot.entity.onGround,
-        },
-        this.intercepter,
-        this.weapon
-      );
-      const shot = initShot.hitsEntity(target, { yawChecked: false, blockCheck: false })?.shotInfo;
-      if (!shot) continue;
-      if (!shot.intersectPos) {
-        if (hittingData.length !== 0) {
-          const pitch = hittingData.map((e) => e.pitch).reduce((a, b) => a + b) / hittingData.length; //monkeypatch to hit feet.
-          const ticks = Math.round(hittingData.map((e) => e.ticks).reduce((a, b) => a + b) / hittingData.length);
-          possibleShotData.push({ yaw, pitch, ticks, shift });
-          hittingData = [];
-        } else if (pitch > PIOver3 && shot.nearestDistance < 1) {
-          hittingData.push({ pitch, ticks: shot.totalTicks });
-        }
-        continue;
-      }
-      hittingData.push({ pitch, ticks: shot.totalTicks });
+    const box = this.toBox(target);
+    const physics = getProjectilePhysics(this.weapon);
+    const shots: Array<{ yaw: number; pitch: number; ticks: number; shift?: boolean }> = [];
+    for (const ratio of this.options.aimHeightRatios) {
+      const solution = solveShot(this.getOrigin(), box, physics, {
+        maxTicks: this.options.maxTicks,
+        margin: this.options.margin,
+        aimHeightRatio: ratio,
+      });
+      if (!solution) continue;
+      shots.push({ yaw, pitch: solution.pitch, ticks: solution.ticks, shift: solution.pitch > PIOver3 });
     }
-    return possibleShotData;
+    return shots;
+  }
+
+  /** Validate explicit shots against blocks and the target hitbox. */
+  public checkForBlockIntercepts(target: AABBComponents, ...shots: Array<{ pitch: number; ticks: number; yaw: number }>): CheckedShot {
+    for (const { pitch, yaw } of shots) {
+      const validated = this.validate(target, { yaw, pitch, ticks: 0, hitPosition: { ...target.position } });
+      if (validated) return validated;
+    }
+    return { hit: false, yaw: NaN, pitch: NaN, ticks: NaN, shotInfo: null };
+  }
+
+  /**
+   * @deprecated Use {@link shotToEntity}.
+   * Retained so existing callers keep compiling; the solver already explores several yaws.
+   */
+  public getAlternativeYawShots(target: AABBComponents, ...shots: Array<{ pitch: number; ticks: number; yaw: number }>): CheckedShot {
+    const direct = this.checkForBlockIntercepts(target, ...shots);
+    if (direct.hit) return direct;
+    const solved = this.shotToEntity(target);
+    return solved ?? { hit: false, yaw: NaN, pitch: NaN, ticks: NaN, shotInfo: null };
   }
 }

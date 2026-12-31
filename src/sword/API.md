@@ -1,3 +1,10 @@
+<!--
+  NOTE (2.0): this file documents the 1.0 SwordPvp module and is kept for history.
+  The current API reference lives in docs/API.md and the configuration reference in
+  docs/CONFIG.md. Method names below are still valid; option objects have grown (see
+  docs/CONFIG.md) and the internal tick loop was replaced (see AUDIT.md).
+-->
+
 <div align="center">
   
 # SwordPvp Module
