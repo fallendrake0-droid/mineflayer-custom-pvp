@@ -64,6 +64,18 @@ interface Fighter {
 }
 
 /**
+ * What a thrown potion does to the fighter standing in it.
+ *
+ * Only healing, regeneration and harming have a modelled effect on a sandbox duel; buff potions are
+ * NBT-level effects the sandbox does not simulate, so they resolve to `none` instead of pretending.
+ */
+export function potionOutcome(variant: string): 'heal' | 'harm' | 'none' {
+  if (variant.includes('harming')) return 'harm';
+  if (variant.includes('healing') || variant.includes('regeneration')) return 'heal';
+  return 'none';
+}
+
+/**
  * Offline training arena.
  *
  * It simulates a 1.9+ melee duel on a flat plane using the library's real hit geometry, reach and
@@ -103,7 +115,6 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
   private studentHandLockUntil = 0;
   /** Kit-driven trainer: when set, the trainer's intent comes from the kit strategy too. */
   private kitBot: KitBot | null = null;
-  private kitBehaviour: OpponentBehaviour = {};
   private lastKitAction: KitAction | null = null;
   private lastKitTick = -100;
 
@@ -303,7 +314,6 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
       : null;
     this.trainer.offHand = kit.offhand ? ({ name: kit.offhand.id, slot: 45 } as SandboxItem) : null;
     this.trainer.entity.heldItem = this.trainer.hand ? { name: this.trainer.hand.name } : null;
-    this.trainer.brain.setBehaviour({ ...this.kitBehaviour, weapon: undefined });
     return kit.id;
   }
 
@@ -702,9 +712,16 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
     if (!action.useItem) return;
     const hand = self.hand?.name ?? '';
     if (hand === 'splash_potion' || hand === 'potion' || hand === 'lingering_potion') {
+      // The variant is what the potion actually does: splash healing heals, splash poison does not.
+      const variant =
+        typeof action.useSlot === 'number' ? this.kitBot?.hotbar[action.useSlot]?.potion ?? '' : '';
       if (this.tickCount - this.lastKitTick < 30) return;
       this.lastKitTick = this.tickCount;
-      this.trainer.health = Math.min(20, this.trainer.health + 8);
+      const outcome = potionOutcome(variant);
+      if (outcome === 'heal') this.trainer.health = Math.min(20, this.trainer.health + 8);
+      else if (outcome === 'harm') this.trainer.health = Math.max(0, this.trainer.health - 6);
+      // Strength/swiftness/fire resistance have no effect on a sandbox duel; do not pretend.
+      else return;
       this.trainer.entity.health = this.trainer.health;
       this.health = this.trainer.health;
       this.entity.health = this.trainer.health;

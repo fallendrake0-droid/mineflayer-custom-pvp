@@ -346,9 +346,13 @@ export class PvpTrainer {
       arena.resetFight();
       arena.setStudentProfile(options.studentProfile ?? this.store.data.settings.opponentProfile ?? 'intermediate');
       arena.setTrainerProfile(options.opponentProfile ?? this.profileForDifficulty(difficulty));
-      const sessionKit = options.kitId === undefined ? this.kitSelection : options.kitId;
+      let sessionKit = options.kitId === undefined ? this.kitSelection : options.kitId;
       // A kit requested for this session becomes the selection, so the dashboard shows what the bot
-      // is actually carrying rather than the previous choice.
+      // is actually carrying rather than the previous choice — but only if it really exists.
+      if (sessionKit && !this.kits.has(sessionKit)) {
+        this.kitProblemText = `kit "${sessionKit}" is unknown or disabled`;
+        sessionKit = null;
+      }
       if (sessionKit) this.kitSelection = sessionKit;
       else if (options.kitId === null) this.kitSelection = null;
       if (options.personality) this.personalitySelection = options.personality;

@@ -229,8 +229,17 @@ export function validateCatalog(): KitIssue[] {
   return listKits().flatMap((kit) => validateKit(kit));
 }
 
-/** Resolve a kit into concrete slot placement. */
+/**
+ * Resolve a kit into concrete slot placement.
+ *
+ * Throws on a kit that does not fit instead of silently dropping the overflow: a plan is only ever
+ * handed to a player when every item has a real slot.
+ */
 export function planKit(kit: KitDefinition): KitPlan {
+  if (kit.hotbar.length > 9) throw new Error(`kit "${kit.id}" has ${kit.hotbar.length} hotbar entries (max 9)`);
+  if (kit.inventory.length > 27) {
+    throw new Error(`kit "${kit.id}" has ${kit.inventory.length} inventory entries (max 27)`);
+  }
   const armour: Array<{ slot: SlotName; item: ItemSpec }> = [];
   for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
     const item = kit.armour[slot];

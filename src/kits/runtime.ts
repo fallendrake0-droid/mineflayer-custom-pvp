@@ -39,9 +39,9 @@ export interface KitSessionOptions {
 
 /** What a player currently carries, as reported by mineflayer's inventory. */
 export interface InventorySnapshot {
-  items: Array<{ name: string; count: number; slot: number }>;
-  armour: Array<{ name: string; slot: string } | null>;
-  offhand: { name: string } | null;
+  items: Array<{ name: string; count: number; slot: number; potion?: { base: string } }>;
+  armour: Array<{ name: string; slot: string; potion?: { base: string } } | null>;
+  offhand: { name: string; potion?: { base: string } } | null;
 }
 
 export class KitSession {
@@ -207,16 +207,23 @@ export class KitSession {
     const kit = this.registry.get(kitId);
     if (!kit) return { ok: false, missing: [], unexpected: [], detail: `unknown kit "${kitId}"` };
     const plan = this.registry.plan(kit.id);
+    // Two splash potions of different variants share an item id, so the identity that matters is
+    // id + variant; comparing ids alone would report a pot of poison as "the healing potion is here".
+    const key = (id: string, potion?: { base: string } | null): string => (potion ? `${id}[${potion.base}]` : id);
     const expected = new Map<string, number>();
     for (const entry of plan.items) {
-      expected.set(entry.item.id, (expected.get(entry.item.id) ?? 0) + (entry.item.count ?? 1));
+      const id = key(entry.item.id, entry.item.potion);
+      expected.set(id, (expected.get(id) ?? 0) + (entry.item.count ?? 1));
     }
     const actual = new Map<string, number>();
-    for (const item of snapshot.items) actual.set(item.name, (actual.get(item.name) ?? 0) + item.count);
+    const bump = (id: string, count: number): void => {
+      actual.set(id, (actual.get(id) ?? 0) + count);
+    };
+    for (const item of snapshot.items) bump(key(item.name, item.potion), item.count);
     for (const armour of snapshot.armour) {
-      if (armour) actual.set(armour.name, (actual.get(armour.name) ?? 0) + 1);
+      if (armour) bump(key(armour.name, armour.potion), 1);
     }
-    if (snapshot.offhand) actual.set(snapshot.offhand.name, (actual.get(snapshot.offhand.name) ?? 0) + 1);
+    if (snapshot.offhand) bump(key(snapshot.offhand.name, snapshot.offhand.potion), 1);
 
     const missing: string[] = [];
     for (const [id, count] of expected) {

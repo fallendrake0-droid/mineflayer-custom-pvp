@@ -25,7 +25,7 @@ import { validateCommand } from '../src/world/commands';
 import { hasEffect, hasEnchantment, hasItem } from '../src/world/version';
 import { KIT_STATIONS } from '../src/world/academy';
 import { KITS as WORLD_KITS, buildDatapack } from '../src/world/datapack';
-import { SandboxArena } from '../src/training/sandbox';
+import { SandboxArena, potionOutcome } from '../src/training/sandbox';
 import { PvpTrainer } from '../src/training/trainer';
 import { TrainingStore } from '../src/training/storage';
 import { OpponentBrain } from '../src/training/opponents';
@@ -292,6 +292,28 @@ describe('kits: applying to a player', () => {
     assert.ok(second.some((command) => command.includes('hotbar.0 with minecraft:mace')));
   });
 
+  it('tells potion variants apart when verifying a loadout', () => {
+    const session = new KitSession();
+    const plan = planKit(KITS.pot);
+    const items = [...plan.hotbar, ...plan.inventory].map((entry) => ({
+      name: entry.item.id,
+      count: entry.item.count ?? 1,
+      slot: 0,
+      ...(entry.item.potion ? { potion: { base: entry.item.potion.base } } : {}),
+    }));
+    const armour = plan.armour.map((entry) => ({ name: entry.item.id, slot: entry.slot }));
+    const offhand = plan.offhand ? { name: plan.offhand.item.id } : null;
+    assert.equal(session.verify('pot', { items, armour, offhand }).ok, true);
+    // Same item ids, wrong variants: this must NOT report a match.
+    const wrong = items.map((item) =>
+      item.name.includes('potion') ? { ...item, potion: { base: 'long_invisibility' } } : item
+    );
+    const result = session.verify('pot', { items: wrong, armour, offhand });
+    assert.equal(result.ok, false);
+    assert.ok(result.missing.some((entry) => entry.includes('strong_healing')));
+    assert.ok(result.unexpected.some((entry) => entry.includes('long_invisibility')));
+  });
+
   it('verifies a loadout against a real inventory snapshot', () => {
     const session = new KitSession();
     const plan = planKit(KITS.noArmour);
@@ -478,9 +500,23 @@ describe('kits: strategies', () => {
     const ctx = context({ kit: KITS.crossbow, hotbar, distance: 10 });
     const first = strategy.plan({ ...ctx, tick: 10 });
     assert.equal(first?.useItem, true);
-    const reload = strategy.plan({ ...ctx, tick: 20 });
+    // Quick charge III: a 10-tick reload, so tick 15 is still loading.
+    const reload = strategy.plan({ ...ctx, tick: 15 });
     assert.equal(reload?.useItem, undefined);
     assert.match(reload!.reason, /reload/);
+    const second = strategy.plan({ ...ctx, tick: 21 });
+    assert.equal(second?.useItem, true);
+  });
+
+  it('uhc: draws and then releases instead of holding a bow forever', () => {
+    const strategy = createStrategy('uhc');
+    const hotbar = hotbarFromPlan(planKit(KITS.uhc));
+    const ctx = context({ kit: KITS.uhc, hotbar, distance: 12, inReach: false, self: { ...context().self, health: 20 } });
+    const draw = strategy.plan({ ...ctx, tick: 100 });
+    assert.equal(draw?.useItem, true);
+    assert.equal(draw?.releaseItem, undefined);
+    const release = strategy.plan({ ...ctx, tick: 121 });
+    assert.equal(release?.releaseItem, true);
   });
 
   it('elytra: reports the missing capability instead of pretending to fly', () => {
@@ -513,6 +549,35 @@ describe('kits: sandbox and trainer integration', () => {
     assert.ok(arena.lastAction, 'a kit strategy should have produced a decision');
     assert.equal(arena.status().trainerKit, 'netheriteSword');
     assert.ok(startHand);
+  });
+
+  it('models potion effects by variant, not by item id', () => {
+    assert.equal(potionOutcome('strong_healing'), 'heal');
+    assert.equal(potionOutcome('regeneration'), 'heal');
+    assert.equal(potionOutcome('strong_harming'), 'harm');
+    assert.equal(potionOutcome('strong_poison'), 'none');
+    assert.equal(potionOutcome('strong_strength'), 'none');
+  });
+
+  it('refuses to plan a kit that does not fit instead of dropping items', () => {
+    const overflow = mergeKit(KITS.beginner, {
+      hotbar: Array.from({ length: 12 }, () => ({ id: 'iron_sword', count: 1 })),
+    });
+    assert.throws(() => planKit(overflow), /hotbar entries/);
+  });
+
+  it('never adopts an unknown kit id from a start request', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kits-unknown-'));
+    try {
+      const store = new TrainingStore({ file: join(dir, 'training.json') });
+      const trainer = new PvpTrainer({ store });
+      trainer.start({ drillId: 'aim', durationTicks: 20, kitId: 'not-a-kit' });
+      assert.equal(trainer.dashboard().bot.kit, null);
+      assert.match(trainer.kitProblem ?? '', /unknown or disabled/);
+      trainer.advance(20);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('clears the kit again', () => {

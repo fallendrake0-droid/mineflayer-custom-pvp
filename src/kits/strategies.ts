@@ -188,7 +188,7 @@ class AxeStrategy implements KitStrategy {
 class MaceStrategy implements KitStrategy {
   readonly id: StrategyId = 'mace';
   readonly name = 'Mace vertical pressure';
-  private state: 'idle' | 'jump' | 'charge' = 'idle';
+  private state: 'idle' | 'jump' = 'idle';
   private lastJump = -100;
 
   reset(): void {
@@ -217,10 +217,6 @@ class MaceStrategy implements KitStrategy {
         return { useSlot: windSlot, useItem: true, reason: 'wind charge to launch a smash' };
       }
       return { reason: 'jumped for a smash' };
-    }
-    if (this.state === 'charge') {
-      this.state = 'idle';
-      return { useSlot: maceSlot, reason: 'switching back to the mace' };
     }
     if (ctx.self.onGround && ctx.distance < 4.2 && ctx.tick - this.lastJump > 25) {
       this.lastJump = ctx.tick;
@@ -398,9 +394,11 @@ class UhcStrategy implements KitStrategy {
   readonly id: StrategyId = 'uhc';
   readonly name = 'Resource thrift';
   private lastEat = -1000;
+  private drawStart = -1;
 
   reset(): void {
     this.lastEat = -1000;
+    this.drawStart = -1;
   }
 
   plan(ctx: KitContext): KitAction | null {
@@ -408,17 +406,30 @@ class UhcStrategy implements KitStrategy {
       const apple = findSlot(ctx, 'golden_apple');
       if (apple < 0) return { reason: 'out of golden apples at low health', unavailable: 'kit item missing' };
       this.lastEat = ctx.tick;
+      this.drawStart = -1;
       return { useSlot: apple, useItem: true, reason: 'golden apple below 4 hearts' };
     }
     if (ctx.distance > 8) {
       const bow = findSlot(ctx, 'bow');
-      if (bow >= 0 && can(ctx, 'arrows')) {
-        const solution = solveBow(ctx);
-        if (solution) {
-          return { useSlot: bow, useItem: true, yaw: solution.yaw, pitch: solution.pitch, reason: 'bow shot while closing the gap' };
-        }
+      if (bow < 0) return { reason: 'no bow in the hotbar', unavailable: 'kit item missing' };
+      if (!can(ctx, 'arrows')) return { reason: 'shooting needs projectile support', unavailable: 'arrows' };
+      // A bow has to be drawn *and released*: `useItem` alone never fires an arrow.
+      if (this.drawStart < 0) {
+        this.drawStart = ctx.tick;
+        return { useSlot: bow, useItem: true, reason: 'start the draw while closing the gap' };
       }
+      const solution = solveBow(ctx);
+      if (ctx.tick - this.drawStart >= 20) {
+        this.drawStart = -1;
+        return {
+          releaseItem: true,
+          ...(solution ? { yaw: solution.yaw, pitch: solution.pitch } : {}),
+          reason: 'release at full charge',
+        };
+      }
+      return { ...(solution ? { yaw: solution.yaw, pitch: solution.pitch } : {}), reason: 'tracking during the draw' };
     }
+    this.drawStart = -1;
     return null;
   }
 }
@@ -511,7 +522,8 @@ class CrossbowStrategy implements KitStrategy {
   readonly id: StrategyId = 'crossbow';
   readonly name = 'Crossbow reload';
   private lastShot = -100;
-  readonly reloadTicks = 25;
+  /** Quick charge III brings the 25-tick reload down to 10 ticks. */
+  readonly reloadTicks = 10;
 
   reset(): void {
     this.lastShot = -100;

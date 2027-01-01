@@ -434,7 +434,7 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
         class: entry.id === bot.personality ? 'primary' : '',
         text: entry.name,
         title: entry.description,
-        onclick: function () { select(selected || kits.length ? (selected || kits[0].id) : null, entry.id, null); }
+        onclick: function () { select(selected || (kits.length ? kits[0].id : null), entry.id, null); }
       });
     }));
     var difficultyRow = el('div', { class: 'row' }, (bot.difficulties || []).map(function (entry) {

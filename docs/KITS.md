@@ -623,10 +623,10 @@ and asserted in `test/kits.test.ts`.
 | `crystal` | Obsidian → crystal → detonate, refuses to detonate inside the blast | placement when the environment has no block support (reports `unavailable`) |
 | `anchor` | Places an anchor, charges it at most 3 times, detonates from ≥ 4 blocks | — |
 | `pot` | Splash-heals below 6 hearts away from the opponent, refreshes strength/swiftness out of range | splash buffs are not measured as damage |
-| `uhc` | Golden apples below 4 hearts, bow shots while closing | — |
+| `uhc` | Golden apples below 4 hearts, and a full draw → release of the bow while closing (never a held-but-unfired bow) | — |
 | `shield` | Holds the guard while the opponent is open, counters with the sword | — |
 | `bow` | Draws for the full 20 ticks, leads the target with the shared ballistic solver, releases at full charge | arrow hits it did not observe |
-| `crossbow` | Fires, then waits out the reload | — |
+| `crossbow` | Fires, then waits out the 10-tick reload of quick charge III | — |
 | `trident` | Throws with loyalty, switches to the sword while it returns | riptide (needs rain/water and cannot be steered) |
 | `elytra` | Firework boosts while gliding | flight itself: the `elytra` capability is false everywhere, so the strategy reports `unavailable` |
 
@@ -742,7 +742,7 @@ limitations, a `Select kit` button, a `Stage in arena` button (disabled offline,
 ```
 npm run typecheck
 npm run lint
-npm test                  # 282 tests, 34 suites
+npm test                  # 287 tests, 34 suites
 npm run world:validate    # 14/14 checks, 2018 commands, 92 command blocks
 npm run world:build       # regenerates artifacts/empire-pvp-academy.zip
 node lib/training/cli.js kits
