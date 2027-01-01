@@ -133,11 +133,12 @@ export const CONFIG_HTML = String.raw`<!doctype html>
         <dt>effects</dt><dd>[{ id, seconds, amplifier }]</dd>
         <dt>arenas</dt><dd>[arenaId] — see the dashboard world section</dd>
         <dt>drills</dt><dd>[drillId]</dd>
-        <dt>item</dt><dd>{ id, count?, enchants?: [{ id, level }], potion?: { base, kind } }</dd>
+        <dt>item</dt><dd>{ id, count?, enchants?: [{ id, level }], potion?: { base: "&lt;variant&gt;", kind: "splash" | "lingering" | "drinkable" } }</dd>
       </dl>
       <p class="muted">Slot limits: 9 hotbar + 27 inventory. Stack sizes come from the 26.1 item registry, so
-      <code>splash_potion x4</code> is refused before it becomes a command. Potions must name their variant
-      (<code>base: "splash_potion", kind: "strong_healing"</code>).</p>
+      <code>splash_potion x4</code> is refused before it becomes a command — one potion per slot. A potion
+      names its variant in <code>base</code> and its form in <code>kind</code>:
+      <code>{ "id": "splash_potion", "count": 1, "potion": { "base": "strong_healing", "kind": "splash" } }</code>.</p>
     </div>
   </aside>
 </div>
