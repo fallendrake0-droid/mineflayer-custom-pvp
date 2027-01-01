@@ -27,8 +27,11 @@ import { KIT_STATIONS } from '../src/world/academy';
 import { KITS as WORLD_KITS, buildDatapack } from '../src/world/datapack';
 import { SandboxArena, potionOutcome } from '../src/training/sandbox';
 import { PvpTrainer } from '../src/training/trainer';
+import { createLiveTraining } from '../src/training/realbot';
+import { TrainingDashboard } from '../src/training/server';
 import { TrainingStore } from '../src/training/storage';
 import { OpponentBrain } from '../src/training/opponents';
+import { LiveOpponentController } from '../src/training/realbot';
 
 /**
  * Kit library tests.
@@ -229,6 +232,24 @@ describe('kits: registry', () => {
     assert.equal(KITS.beginner.hotbar[0]?.id, 'iron_sword');
   });
 
+  it('lets a config remove an armour piece with null', () => {
+    const registry = new KitRegistry({ config: { kits: { netheriteMace: { armour: { head: null } } } } });
+    const kit = registry.get('netheriteMace');
+    assert.equal(kit?.armour.head ?? null, null);
+    assert.ok(registry.plan('netheriteMace').armour.every((entry) => entry.slot !== 'armor.head'));
+    // The built-in catalogue is untouched.
+    assert.equal(KITS.netheriteMace.armour.head?.id, 'netherite_helmet');
+  });
+
+  it('never hands out the shared catalogue object', () => {
+    const registry = new KitRegistry();
+    const kit = registry.get('mace');
+    assert.ok(kit);
+    assert.notEqual(kit, KITS.mace);
+    kit!.name = 'mutated by a caller';
+    assert.equal(KITS.mace.name, 'Mace');
+  });
+
   it('drops a kit whose override does not validate and reports why', () => {
     const registry = new KitRegistry({ config: { kits: { beginner: { hotbar: [{ id: 'not_a_real_item', count: 1 }] } } } });
     assert.equal(registry.get('beginner'), null);
@@ -376,6 +397,17 @@ describe('kits: bots', () => {
     assert.match(blocked.reason, /blocks/);
     const unknown = chooseKit(registry, { requested: 'nope' });
     assert.equal(unknown.kit, null);
+  });
+
+  it('never picks the empty custom template automatically', () => {
+    const registry = new KitRegistry();
+    for (const arena of ['bot', 'advanced', 'final']) {
+      const choice = chooseKit(registry, { arena, capabilities: { melee: true, shields: true, blocks: true } });
+      assert.ok(choice.kit, `no kit chosen for ${arena}`);
+      assert.notEqual(choice.kit!.id, 'custom');
+    }
+    // An explicit request is still honoured: that is what the template is for.
+    assert.equal(chooseKit(registry, { requested: 'custom' }).kit?.id, 'custom');
   });
 
   it('falls back to the arena kit when nothing is requested', () => {
@@ -551,6 +583,19 @@ describe('kits: sandbox and trainer integration', () => {
     assert.ok(startHand);
   });
 
+  it('fires arrows in the sandbox for the bow, crossbow and trident kits', () => {
+    const registry = new KitRegistry();
+    for (const id of ['bow', 'crossbow', 'trident']) {
+      const arena = new SandboxArena({ seed: 5 });
+      arena.useKit(id, { registry });
+      // Put the student at bow range without letting it close in.
+      arena.student.teleport?.({ x: 0, y: 64, z: -12 });
+      for (let tick = 0; tick < 400; tick += 1) arena.tickWorld();
+      const health = arena.status().studentHealth as number;
+      assert.ok(health < 20, `${id}: the student took no projectile damage (health ${health})`);
+    }
+  });
+
   it('models potion effects by variant, not by item id', () => {
     assert.equal(potionOutcome('strong_healing'), 'heal');
     assert.equal(potionOutcome('regeneration'), 'heal');
@@ -666,6 +711,219 @@ describe('kits: sandbox and trainer integration', () => {
       tick: 1,
     });
     assert.equal(typeof intent.aimYaw, 'number');
+  });
+});
+
+describe('kits: live controller', () => {
+  /** Minimal mineflayer-shaped bot: only the members the controller actually touches. */
+  function fakeLiveBot() {
+    const slots: Array<{ name: string; count: number; slot: number } | null> = new Array(46).fill(null);
+    const handlers: Array<(name: string) => void> = [];
+    const bot = {
+      username: 'TrainerBot',
+      on(event: string, handler: (name: string) => void) {
+        if (event === 'physicsTick') handlers.push(handler);
+        return bot;
+      },
+      once() {
+        return bot;
+      },
+      removeListener() {
+        return bot;
+      },
+      entity: {
+        position: { x: 0, y: 64, z: 0 },
+        velocity: { x: 0, y: 0, z: 0 },
+        yaw: 0,
+        pitch: 0,
+        onGround: true,
+        id: 1,
+      },
+      players: {
+        Steve: {
+          entity: {
+            id: 2,
+            username: 'Steve',
+            position: { x: 0, y: 64, z: 5 },
+            velocity: { x: 0, y: 0, z: 0 },
+            height: 1.8,
+            width: 0.6,
+            health: 20,
+            metadata: [],
+          },
+        },
+      },
+      health: 20,
+      heldItem: { name: 'diamond_sword' },
+      inventory: { slots },
+      entities: {},
+      quickBarSlot: 0,
+      controlStates: {} as Record<string, boolean>,
+      setControlState(control: string, state: boolean) {
+        bot.controlStates[control] = state;
+      },
+      async look() {
+        return undefined;
+      },
+      setQuickBarSlot(slot: number) {
+        bot.quickBarSlot = slot;
+      },
+      attack() {
+        return undefined;
+      },
+      activateItem() {
+        return undefined;
+      },
+      deactivateItem() {
+        return undefined;
+      },
+      clearControlStates() {
+        bot.controlStates = {};
+      },
+    };
+    return bot;
+  }
+
+  it('keeps the kit\'s item in hand instead of the generic weapon chooser', () => {
+    const bot = fakeLiveBot();
+    const controller = new LiveOpponentController(bot as never, new OpponentBrain(composeProfile('tactical', 'intermediate')), 'Steve');
+    const registry = new KitRegistry();
+    controller.kit = new KitBot({ registry, kitId: 'pot', difficulty: 'expert' });
+    // Low health at range makes the potion strategy select a healing potion (hotbar.1), not the sword.
+    bot.health = 10;
+    const potionSlot = controller.kit.hotbar.findIndex((entry) => entry?.potion === 'strong_healing');
+    assert.ok(potionSlot > 0, 'the pot kit must carry a healing potion in the hotbar');
+    controller.step();
+    assert.equal(bot.quickBarSlot, potionSlot, 'brain weapon choice must not override the kit hand');
+    // Later ticks may switch to another potion, but never back to the sword the brain wants.
+    for (let tick = 0; tick < 3; tick += 1) {
+      controller.step();
+      assert.notEqual(bot.quickBarSlot, 0, 'the kit must keep owning the main hand');
+    }
+  });
+
+  it('swaps the kit on a running live session, including clearing it', () => {
+    const bot = fakeLiveBot();
+    const setup = createLiveTraining(bot as never, { student: 'Steve', kitId: 'mace' });
+    try {
+      assert.equal(setup.kit?.kit.id, 'mace');
+      setup.opponent.setKit?.('pot', { personality: 'aggressive', difficulty: 'expert' });
+      assert.equal(setup.kit?.kit.id, 'pot');
+      assert.equal(setup.kit?.difficulty.id, 'expert');
+      assert.equal(setup.kit?.personality.id, 'aggressive');
+      // An unknown kit id must leave the current kit untouched.
+      setup.opponent.setKit?.('nope');
+      assert.equal(setup.kit?.kit.id, 'pot');
+      setup.opponent.setKit?.(null);
+      assert.equal(setup.kit, null);
+    } finally {
+      setup.detach();
+    }
+  });
+
+  it('applies a dashboard kit change to the live bot immediately', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kits-live-'));
+    const bot = fakeLiveBot();
+    const setup = createLiveTraining(bot as never, { student: 'Steve' });
+    try {
+      const trainer = new PvpTrainer({
+        store: new TrainingStore({ file: join(dir, 'training.json') }),
+        trainer: setup.trainer,
+        student: setup.student,
+        opponent: setup.opponent,
+      });
+      const kitNow = (): KitBot | null => setup.kit;
+      assert.equal(kitNow(), null, 'a live setup starts without a kit');
+      assert.equal(trainer.setKit('bow', 'tactical', 'advanced'), 'bow');
+      const chosen = kitNow();
+      assert.ok(chosen, 'the kit must be installed on the running bot');
+      assert.equal(chosen!.kit.id, 'bow');
+      assert.equal(chosen!.personality.id, 'tactical');
+      assert.equal(trainer.setKit(null), null);
+      assert.equal(kitNow(), null);
+    } finally {
+      setup.detach();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('swaps the kit a sandbox opponent fights with', () => {
+    const arena = new SandboxArena({ seed: 3 });
+    arena.opponent.setKit?.('mace', { difficulty: 'expert' });
+    assert.equal(arena.status().trainerHand, 'mace');
+    // Clearing must take the kit's items away too, not leave the mace in hand.
+    arena.opponent.setKit?.(null);
+    assert.equal(arena.status().trainerHand, 'netherite_sword');
+  });
+
+  it('holds the kit hand over many ticks without flapping', () => {
+    const bot = fakeLiveBot();
+    const controller = new LiveOpponentController(bot as never, new OpponentBrain(composeProfile('aggressive', 'advanced')), 'Steve');
+    controller.kit = new KitBot({ registry: new KitRegistry(), kitId: 'netheriteAxe' });
+    const slots: number[] = [];
+    for (let tick = 0; tick < 20; tick += 1) {
+      controller.step();
+      slots.push(bot.quickBarSlot);
+    }
+    // The axe kit alternates between axe (0) and sword (1) at most; it must never fall to -1/other.
+    assert.ok(slots.every((slot) => slot === 0 || slot === 1), `slots ${slots.join(',')}`);
+  });
+
+  it('caches the loadout instead of re-planning it every tick', () => {
+    const bot = new KitBot({ registry: new KitRegistry(), kitId: 'advanced' });
+    assert.equal(bot.loadout, bot.loadout);
+    assert.ok(bot.loadout.length > 10);
+  });
+});
+
+describe('kits: dashboard API', () => {
+  it('lists, selects, clears and refuses kits over HTTP', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kits-api-'));
+    const trainer = new PvpTrainer({ store: new TrainingStore({ file: join(dir, 'training.json') }) });
+    const dashboard = new TrainingDashboard({ trainer, port: 0, host: '127.0.0.1', autoTick: false });
+    const { url } = await dashboard.start();
+    try {
+      const list = await fetch(`${url}/api/kits`);
+      assert.equal(list.status, 200);
+      const listBody = (await list.json()) as { kits: Array<{ id: string }>; selected: string | null };
+      assert.equal(listBody.kits.length, 19);
+      assert.equal(listBody.selected, null);
+
+      const select = await fetch(`${url}/api/kit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kitId: 'netheriteAxe', personality: 'aggressive', difficulty: 'expert' }),
+      });
+      assert.equal(select.status, 200);
+      const selectBody = (await select.json()) as { selected: string | null; detail: { id: string } | null };
+      assert.equal(selectBody.selected, 'netheriteAxe');
+      assert.equal(selectBody.detail?.id, 'netheriteAxe');
+
+      const unknown = await fetch(`${url}/api/kit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kitId: 'nope' }),
+      });
+      assert.equal(unknown.status, 409);
+      const unknownBody = (await unknown.json()) as { selected: string | null; problem: string | null };
+      assert.equal(unknownBody.selected, null);
+      assert.match(unknownBody.problem ?? '', /unknown/);
+
+      // Clearing the selection is a success, not a refusal.
+      const clear = await fetch(`${url}/api/kit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kitId: null }),
+      });
+      assert.equal(clear.status, 200);
+      const clearBody = (await clear.json()) as { selected: string | null; cleared: boolean };
+      assert.equal(clearBody.selected, null);
+      assert.equal(clearBody.cleared, true);
+      assert.equal(trainer.kitId, null);
+    } finally {
+      await dashboard.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

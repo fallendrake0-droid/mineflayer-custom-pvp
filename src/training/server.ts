@@ -120,13 +120,16 @@ export class TrainingDashboard {
     }
 
     if (method === 'GET' && path === '/api/kits') {
+      // One dashboard snapshot for both lists: building it twice re-planned every kit for nothing.
+      const snapshot = this.trainer.dashboard();
       this.sendJson(response, 200, {
-        kits: this.trainer.kitSummary(),
+        kits: snapshot.bot.kits,
         selected: this.trainer.kitId,
         personality: this.trainer.personality,
         problem: this.trainer.kitProblem,
-        personalities: this.trainer.dashboard().bot.personalities,
-        difficulties: this.trainer.dashboard().bot.difficulties,
+        personalities: snapshot.bot.personalities,
+        difficulties: snapshot.bot.difficulties,
+        adaptive: snapshot.bot.adaptive,
         problems: this.trainer.kits.problems(),
         source: this.trainer.kits.source,
       });
@@ -138,6 +141,12 @@ export class TrainingDashboard {
       const kitId = body.kitId === null ? null : String(body.kitId ?? '');
       if (kitId === '') {
         this.sendJson(response, 400, { error: 'kitId is required (or null to clear the selection)' });
+        return;
+      }
+      // Clearing is a successful action, not a refused one.
+      if (kitId === null) {
+        this.trainer.setKit(null);
+        this.sendJson(response, 200, { selected: null, cleared: true, problem: null, detail: null });
         return;
       }
       const selected = this.trainer.setKit(

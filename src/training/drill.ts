@@ -35,6 +35,12 @@ export interface OpponentHandle {
   setShield?(state: boolean): void;
   /** Whether the trainer's shield is currently up (false while disabled by an axe). */
   isBlocking?(): boolean;
+  /**
+   * Swap the kit the opponent fights with (live bot controller and sandbox both implement it).
+   * A handle that cannot do it simply omits the method and the trainer reports the kit as
+   * selection-only.
+   */
+  setKit?(kitId: string | null, options?: { personality?: string; difficulty?: string }): void;
 }
 
 export type DrillEvent =

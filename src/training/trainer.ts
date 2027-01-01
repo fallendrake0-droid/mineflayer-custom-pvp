@@ -279,6 +279,7 @@ export class PvpTrainer {
       this.kitSelection = null;
       this.kitProblemText = null;
       this.arena?.useKit(null);
+      this.options.opponent?.setKit?.(null);
       return null;
     }
     const choice = chooseKit(this.kits, {
@@ -304,6 +305,13 @@ export class PvpTrainer {
         personality: this.personalitySelection,
         difficulty: this.kitAdaptive ? undefined : preset,
         registry: this.kits,
+      });
+    } else {
+      // Live mode: hand the kit to the real bot's controller so the selection takes effect now,
+      // not at the next createLiveTraining call.
+      this.options.opponent?.setKit?.(choice.kit.id, {
+        personality: this.personalitySelection,
+        difficulty: this.kitAdaptive ? undefined : preset,
       });
     }
     return choice.kit.id;
@@ -481,6 +489,9 @@ export class PvpTrainer {
         waterBucket: false,
         blocks: false,
         food: true,
+        potions: true,
+        // Elytra flight cannot be steered here, so it is reported as unavailable rather than faked.
+        elytra: false,
         opponent: true,
       };
     }

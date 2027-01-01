@@ -232,6 +232,8 @@ export class KitBot {
   difficulty: KitDifficulty;
   readonly strategy: KitStrategy;
   readonly hotbar: Array<KitHotbarEntry | null>;
+  /** Item ids of the loadout, computed once: `think()` runs every tick and must stay cheap. */
+  private readonly loadoutIds: string[];
   private readonly brain: OpponentBrain;
   private tickCount = 0;
   private readonly seed: number;
@@ -247,13 +249,14 @@ export class KitBot {
     this.profile = composeProfile(this.personality.id, this.difficulty.id);
     this.strategy = createStrategy(options.strategy ?? kit.strategy);
     this.hotbar = hotbarFromPlan(options.registry.plan(kit.id));
+    this.loadoutIds = kitItemIds(kit);
     this.seed = options.seed ?? 1;
     this.brain = new OpponentBrain(this.profile, this.seed);
   }
 
   /** Items this bot is allowed to use — everything else is a missing-item skip. */
   get loadout(): string[] {
-    return kitItemIds(this.kit);
+    return this.loadoutIds;
   }
 
   get offhand(): string | null {
@@ -358,10 +361,15 @@ export function chooseKit(
   } = {}
 ): KitChoice {
   const difficulty = difficultyById(options.difficulty);
-  const usable = registry.list().filter((kit) => {
-    const caps = kit.requiredCapabilities ?? [];
-    return caps.every((capability) => options.capabilities?.[capability] !== false);
-  });
+  // An empty kit (the `custom` template before it is filled in) is never chosen automatically: a bot
+  // with no weapon would just stand there. An explicit request is still honoured.
+  const usable = registry
+    .list()
+    .filter((kit) => {
+      const caps = kit.requiredCapabilities ?? [];
+      return caps.every((capability) => options.capabilities?.[capability] !== false);
+    })
+    .filter((kit) => kitItemIds(kit).length > 0);
   if (options.requested) {
     const kit = registry.get(options.requested);
     if (!kit) return { kit: null, reason: `kit "${options.requested}" is unknown or disabled` };

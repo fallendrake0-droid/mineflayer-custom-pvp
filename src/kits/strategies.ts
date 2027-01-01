@@ -395,10 +395,12 @@ class UhcStrategy implements KitStrategy {
   readonly name = 'Resource thrift';
   private lastEat = -1000;
   private drawStart = -1;
+  private readonly shots = new ShotCache();
 
   reset(): void {
     this.lastEat = -1000;
     this.drawStart = -1;
+    this.shots.reset();
   }
 
   plan(ctx: KitContext): KitAction | null {
@@ -418,7 +420,7 @@ class UhcStrategy implements KitStrategy {
         this.drawStart = ctx.tick;
         return { useSlot: bow, useItem: true, reason: 'start the draw while closing the gap' };
       }
-      const solution = solveBow(ctx);
+      const solution = this.shots.get(ctx);
       if (ctx.tick - this.drawStart >= 20) {
         this.drawStart = -1;
         return {
@@ -456,6 +458,30 @@ class ShieldStrategy implements KitStrategy {
   }
 }
 
+/**
+ * Cached shooting solution.
+ *
+ * `solveBow` runs a trajectory search; doing that on every tick while a bow is drawn was measurable
+ * work for no benefit (a target does not move 4 ticks' worth between updates). Strategies refresh the
+ * solution every fourth tick and reuse it in between.
+ */
+class ShotCache {
+  private tick = -1000;
+  private value: { yaw: number; pitch: number } | null = null;
+
+  get(ctx: KitContext, weapon: 'bow' | 'crossbow' = 'bow'): { yaw: number; pitch: number } | null {
+    if (ctx.tick - this.tick < 4) return this.value;
+    this.tick = ctx.tick;
+    this.value = solveBow(ctx, weapon);
+    return this.value;
+  }
+
+  reset(): void {
+    this.tick = -1000;
+    this.value = null;
+  }
+}
+
 /** Shared bow/crossbow shooting solution. */
 function solveBow(ctx: KitContext, weapon: 'bow' | 'crossbow' = 'bow'): { yaw: number; pitch: number } | null {
   const physics = getProjectilePhysics(weapon);
@@ -475,9 +501,11 @@ class BowStrategy implements KitStrategy {
   readonly name = 'Bow leading';
   private drawStart = -1;
   private readonly drawTicks = 20;
+  private readonly shots = new ShotCache();
 
   reset(): void {
     this.drawStart = -1;
+    this.shots.reset();
   }
 
   plan(ctx: KitContext): KitAction | null {
@@ -495,7 +523,7 @@ class BowStrategy implements KitStrategy {
     }
     if (this.drawStart < 0) {
       this.drawStart = ctx.tick;
-      const solution = solveBow(ctx);
+      const solution = this.shots.get(ctx);
       return {
         useSlot: bow,
         useItem: true,
@@ -505,14 +533,14 @@ class BowStrategy implements KitStrategy {
     }
     if (ctx.tick - this.drawStart >= this.drawTicks) {
       this.drawStart = -1;
-      const solution = solveBow(ctx);
+      const solution = this.shots.get(ctx);
       return {
         releaseItem: true,
         ...(solution ? { yaw: solution.yaw, pitch: solution.pitch } : {}),
         reason: 'release at full charge',
       };
     }
-    const solution = solveBow(ctx);
+    const solution = this.shots.get(ctx);
     return { ...(solution ? { yaw: solution.yaw, pitch: solution.pitch } : {}), reason: 'tracking during the draw' };
   }
 }
@@ -524,9 +552,11 @@ class CrossbowStrategy implements KitStrategy {
   private lastShot = -100;
   /** Quick charge III brings the 25-tick reload down to 10 ticks. */
   readonly reloadTicks = 10;
+  private readonly shots = new ShotCache();
 
   reset(): void {
     this.lastShot = -100;
+    this.shots.reset();
   }
 
   plan(ctx: KitContext): KitAction | null {
@@ -538,7 +568,7 @@ class CrossbowStrategy implements KitStrategy {
     if (ctx.tick - this.lastShot < this.reloadTicks) {
       return { reason: 'reloading (quick charge III)' };
     }
-    const solution = solveBow(ctx, 'crossbow');
+    const solution = this.shots.get(ctx, 'crossbow');
     this.lastShot = ctx.tick;
     return {
       useSlot: crossbow,

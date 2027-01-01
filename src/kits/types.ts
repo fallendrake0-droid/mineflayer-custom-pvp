@@ -68,10 +68,11 @@ export interface ItemSpec {
 }
 
 export interface ArmourSpec {
-  head?: ItemSpec;
-  chest?: ItemSpec;
-  legs?: ItemSpec;
-  feet?: ItemSpec;
+  /** `null` in a config override removes that piece; omitted keys keep the built-in value. */
+  head?: ItemSpec | null;
+  chest?: ItemSpec | null;
+  legs?: ItemSpec | null;
+  feet?: ItemSpec | null;
 }
 
 export interface EffectSpec {

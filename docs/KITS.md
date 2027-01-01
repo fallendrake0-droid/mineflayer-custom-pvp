@@ -562,7 +562,8 @@ Pass a JSON file (or inline config) to `KitRegistry`:
 }
 ```
 
-Objects merge, arrays replace. A kit whose merged definition fails validation is **not loaded**: it
+Objects merge, arrays replace; `null` inside `armour` removes that piece
+(`"armour": { "head": null }` = no helmet). A kit whose merged definition fails validation is **not loaded**: it
 disappears from the catalogue and the reason is reported by `KitRegistry.problems()` and by
 `node lib/training/cli.js kits`. Nothing half-formed ever reaches a player or a bot.
 
@@ -629,6 +630,21 @@ and asserted in `test/kits.test.ts`.
 | `crossbow` | Fires, then waits out the 10-tick reload of quick charge III | — |
 | `trident` | Throws with loyalty, switches to the sword while it returns | riptide (needs rain/water and cannot be steered) |
 | `elytra` | Firework boosts while gliding | flight itself: the `elytra` capability is false everywhere, so the strategy reports `unavailable` |
+
+How the layers are wired:
+
+* **The kit owns the main hand.** While a kit is installed the generic sword/axe chooser is skipped
+  entirely, so the bot never swaps out of the potion (or bow, or mace) the strategy just picked. The
+  brain still decides *when* to swing and where to move; it does not get to pick the item.
+* **Runtime swap.** `opponent.setKit(kitId | null, { personality, difficulty })` replaces the kit on a
+  running session — that is what the dashboard's `Select kit` uses in live mode — and clearing it
+  takes the kit's items back out (sandbox) or releases a held item (live) instead of leaving the last
+  kit's weapon behind. An unknown id changes nothing.
+* **The sandbox executes ranged kits.** A released bow, a fired crossbow and a thrown trident go
+  through the same ballistic solver as the drill projectiles, so bow/crossbow/trident bots actually
+  deal damage in simulation instead of only holding the item.
+* **Empty kits are never chosen automatically.** `custom` is a template: `chooseKit` skips loadouts
+  with no items unless you ask for that id explicitly.
 
 Every action is an ordinary client call: `setQuickBarSlot`, `activateItem`, `deactivateItem`,
 `attack`, `setControlState`, `look`. Block placement is *not* executed by the live controller — it
@@ -724,7 +740,7 @@ limitations, a `Select kit` button, a `Stage in arena` button (disabled offline,
 | endpoint | method | behaviour |
 | --- | --- | --- |
 | `/api/kits` | GET | every kit, the selection, personalities, difficulties, registry problems |
-| `/api/kit` | POST | `{ kitId, personality?, difficulty? }` → 200 selected, 409 with the reason refused |
+| `/api/kit` | POST | `{ kitId, personality?, difficulty? }` → 200 selected, 200 `{ cleared: true }` for `kitId: null`, 409 with the reason for a refused kit |
 | `/api/start` | POST | accepts `kitId` and `personality` for that session |
 
 ## In-game install
@@ -742,7 +758,7 @@ limitations, a `Select kit` button, a `Stage in arena` button (disabled offline,
 ```
 npm run typecheck
 npm run lint
-npm test                  # 287 tests, 34 suites
+npm test                  # 298 tests, 36 suites
 npm run world:validate    # 14/14 checks, 2018 commands, 92 command blocks
 npm run world:build       # regenerates artifacts/empire-pvp-academy.zip
 node lib/training/cli.js kits
@@ -753,9 +769,10 @@ sizes, armour-slot legality, potion variant validity, slot placement, generated 
 through the 26.1 command validator), target selectors, registry overrides/disable/file loading,
 apply/refuse/verify for a real player, kit switching never merging loadouts, capability refusal,
 difficulty/personality composition without gear changes, kit choice, every strategy's core
-behaviour (including the ones that must refuse), sandbox integration, trainer selection, and the
-generated world (kit functions, aliases, station functions, station placement, plate wiring, function
-order).
+behaviour (including the ones that must refuse), sandbox integration (including ranged kits landing
+arrows), trainer selection, the live controller (kit hand ownership, a stable hand over time, runtime
+kit swaps), the dashboard kit API (list/select/refuse/clear), and the generated world (kit functions,
+aliases, station functions, station placement, plate wiring, function order).
 
 ## Known limitations
 
@@ -775,4 +792,4 @@ order).
 * **Mace smash damage is server-side.** The trainer measures the falling state and the swing it
   observed; the damage number belongs to the server.
 * **`custom` starts empty.** It validates as an empty template and only becomes usable after you
-  fill it in the config file.
+  fill it in the config file; it is never picked automatically.

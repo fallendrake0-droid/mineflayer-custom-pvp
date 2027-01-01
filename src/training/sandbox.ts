@@ -238,6 +238,12 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
   get opponent(): OpponentHandle {
     return {
       profileId: this.trainer.brain.profile.id,
+      setKit: (kitId, kitOptions) => {
+        this.useKit(kitId, {
+          personality: kitOptions?.personality,
+          difficulty: kitOptions?.difficulty,
+        });
+      },
       entity: this.trainer.entity,
       supportsTeleport: true,
       setDirective: (directive: OpponentDirective) => this.setTrainerDirective(directive),
@@ -286,6 +292,17 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
     if (!kitId) {
       this.kitBot = null;
       this.lastKitAction = null;
+      // Clearing a kit must also take its items away: otherwise the trainer keeps fighting with the
+      // last kit's weapon while the strategy layer is gone.
+      for (let index = 36; index < 46; index += 1) this.inventory.slots[index] = null;
+      for (const item of DEFAULT_INVENTORY) {
+        this.inventory.slots[item.slot] = { ...item, count: item.count ?? 1, maxDurability: item.maxDurability ?? 100 };
+      }
+      const hand = (this.inventory.slots[36] ?? null) as SandboxItem | null;
+      const offHand = (this.inventory.slots[38] ?? null) as SandboxItem | null;
+      this.trainer.hand = hand;
+      this.trainer.offHand = offHand;
+      this.trainer.entity.heldItem = hand ? { name: hand.name } : null;
       return null;
     }
     const registry = options.registry ?? defaultKits();
@@ -630,7 +647,7 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
         capabilities: this.capabilities,
       });
       intent = decision.intent;
-      this.applyKitAction(decision.action, self);
+      this.applyKitAction(decision.action, self, distance);
     } else {
       intent = self.brain.think(input);
     }
@@ -699,7 +716,7 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
    * 4-heart heal, the vanilla amount) and wind-charge launches. Crystal/anchor placement and elytra
    * flight are not simulated, so those strategies return `unavailable` and nothing happens.
    */
-  private applyKitAction(action: KitAction | null, self: Fighter): void {
+  private applyKitAction(action: KitAction | null, self: Fighter, distance = 0): void {
     if (!action) return;
     this.lastKitAction = action;
     if (typeof action.useSlot === 'number') {
@@ -731,6 +748,12 @@ export class SandboxArena extends EventEmitter implements TrainableBot {
       self.entity.velocity = velocity;
       self.entity.onGround = false;
       self.fallFromY = self.entity.position.y;
+    } else if (hand === 'bow') {
+      // A bow fires on release, a crossbow/trident on right-click. Without this the bow kit bots only
+      // ever held their bow in the sandbox.
+      if (action.releaseItem) this.tryRangedShot(distance);
+    } else if (hand === 'crossbow' || hand === 'trident') {
+      this.tryRangedShot(distance);
     } else if (hand === 'golden_apple' || hand === 'enchanted_golden_apple') {
       if (this.tickCount - this.lastKitTick < 40) return;
       this.lastKitTick = this.tickCount;

@@ -153,6 +153,9 @@ async function runLive(flags: Record<string, string | boolean>): Promise<void> {
       waterBucket: flags.terrain === true,
       blocks: true,
       food: true,
+      // Potions and buffs work on a real server; elytra steering is gated off (see docs/KITS.md).
+      potions: true,
+      elytra: false,
       opponent: true,
     },
     world,

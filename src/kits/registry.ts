@@ -68,7 +68,8 @@ export class KitRegistry {
 
     for (const kit of listKits()) {
       const override = config.kits?.[kit.id];
-      const merged = override ? mergeKit(kit, override) : kit;
+      // Always a fresh object: the registry must never hand out (or mutate) the shared catalogue entry.
+      const merged = override ? mergeKit({ ...kit }, override) : { ...kit };
       // The key wins so a config typo cannot rename a kit into another kit's id.
       merged.id = kit.id;
       const kitIssues = validateKit(merged);

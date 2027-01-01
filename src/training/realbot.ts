@@ -168,7 +168,7 @@ const FORBIDDEN_CONTROLS = new Set(['forward', 'back', 'left', 'right', 'jump', 
  * Controller that moves/attacks with the bot according to the brain.
  * It only uses ordinary client actions: control states, look, attack and off-hand activation.
  */
-class LiveOpponentController {
+export class LiveOpponentController {
   private behaviour: OpponentBehaviour = {};
   private shieldUp = false;
   /** Internal tick counter: `physicsTick` is 20 Hz, so we never depend on the wall clock. */
@@ -188,6 +188,20 @@ class LiveOpponentController {
     public readonly brain: OpponentBrain,
     private readonly targetName: string
   ) {}
+
+  /** Swap the kit at runtime (dashboard selection while a live session is running). */
+  setKit(kit: KitBot | null): void {
+    if (kit === this.kit) return;
+    this.kit = kit;
+    this.lastSkip = null;
+    if (!kit) {
+      try {
+        this.bot.deactivateItem();
+      } catch {
+        /* nothing held */
+      }
+    }
+  }
 
   setDirective(directive: OpponentDirective): void {
     this.behaviour = { ...this.behaviour, ...directive };
@@ -264,7 +278,9 @@ class LiveOpponentController {
     }
     void this.bot.look(intent.aimYaw, intent.aimPitch, true);
 
-    if (intent.weapon === 'axe' || intent.weapon === 'sword') this.selectWeapon(intent.weapon);
+    // When a kit is driving the bot, *it* owns the main hand: the generic sword/axe chooser would
+    // otherwise swap the mace or the potion back to a sword on the next tick.
+    if (!this.kit && (intent.weapon === 'axe' || intent.weapon === 'sword')) this.selectWeapon(intent.weapon);
     if (intent.shield !== this.shieldUp) {
       if (intent.shield) this.shieldUp = this.activateShield();
       else {
@@ -311,6 +327,8 @@ class LiveOpponentController {
       this.lastSkip = 'block placement is not executed by the live controller';
     }
     if (action.attackAt) {
+      // A detonation is a normal left click, so it obeys the same cooldown as a swing.
+      if (!this.readyToAttack()) return;
       const target = Object.values(this.bot.entities).find((entity) => {
         if (!entity?.position) return false;
         const dx = entity.position.x - action.attackAt!.x;
@@ -432,6 +450,19 @@ export function createLiveTraining(bot: Bot, options: LiveSetupOptions): LiveSet
 
   const opponent: OpponentHandle = {
     profileId: brain.profile.id,
+    setKit: (kitId, kitOptions) => {
+      if (!kitId) {
+        controller.setKit(null);
+        return;
+      }
+      if (!kitRegistry.get(kitId)) return;
+      controller.setKit(new KitBot({
+        registry: kitRegistry,
+        kitId,
+        personality: kitOptions?.personality,
+        difficulty: kitOptions?.difficulty,
+      }));
+    },
     get entity() {
       return asEntity(bot.entity);
     },
@@ -452,7 +483,10 @@ export function createLiveTraining(bot: Bot, options: LiveSetupOptions): LiveSet
     student,
     opponent,
     brain,
-    kit,
+    // A live getter so a UI sees a kit swapped at runtime through `opponent.setKit`.
+    get kit() {
+      return controller.kit;
+    },
     detach: () => {
       bot.removeListener('physicsTick', onTick);
       bot.clearControlStates();
