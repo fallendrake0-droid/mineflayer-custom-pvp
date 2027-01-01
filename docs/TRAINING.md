@@ -15,11 +15,16 @@ is flagged `simulated: true` and its results are marked in the UI.
 ### Offline sandbox (no server needed)
 
 ```bash
-npm run build
-npm run trainer            # dashboard on http://localhost:8699
+npm install
+npm start                  # build + dashboard on http://localhost:8699 (kit editor: /config)
+npm run trainer            # same thing, without npm's "start" lifecycle
 npm run trainer:summary    # your level, skills, recommendations
 npm run trainer:drills     # list the drills
+npm run kits               # every kit, its loadout and its limitations
 ```
+
+`npm start` edits `kits.json` in the project root (copy `kits.example.json` to start from a working
+override). Pass flags through with `npm start -- --port 8700 --kits ./my-kits.json`.
 
 The sandbox arena contains two fighters: **the trainer** (the bot this library controls) and **the
 student** (a simulated learner with a configurable skill profile). Both fight with the real combat

@@ -539,6 +539,8 @@ Start the dashboard and open **`http://localhost:8699/config`** (the dashboard l
 `--kits <file>` to `dashboard` or `live`:
 
 ```
+npm start                                   # = dashboard --kits kits.json (copy kits.example.json first)
+npm start -- --port 8700 --kits ./my-kits.json
 node lib/training/cli.js dashboard --kits ./kits.json
 node lib/training/cli.js live … --kit mace --kits ./kits.json --dashboard
 ```

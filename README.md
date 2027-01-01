@@ -65,13 +65,16 @@ number is measured from *your* play (swings, hits, damage, distance, equipment, 
   trends, 15 achievements — stored as one atomic JSON file (no database dependency).
 - **Two modes** — an offline sandbox with a simulated learner (results flagged `simulated`), or a real
   server where the bot trains *you*.
+- **Kit config website** — `/config` on the dashboard edits `kits.json` with server-side validation,
+  command preview and hot reload. Start the file from `kits.example.json`. Details:
+  **[docs/KITS.md](docs/KITS.md#configuring-kits-without-touching-code)**.
 - **Kit library** — 19 validated loadouts (mace, crystal, anchor, pot, UHC, sword, axe, shield, bow,
   crossbow, trident, elytra, SMP, beginner/advanced/custom) that the bots actually fight with: a mace
   bot jumps and smashes, a potion bot heals away from you, a bow bot leads its shots. 7 difficulties ×
   8 personalities per kit, plus 19 in-world kit stations. Details: **[docs/KITS.md](docs/KITS.md)**.
 
 ```bash
-npm run build && npm run trainer     # dashboard on http://localhost:8699
+npm install && npm start             # dashboard on http://localhost:8699, kit editor on /config
 node examples/trainer-sandbox.js aim 2
 node lib/training/cli.js live --host localhost --username TrainerBot --student YourIGN
 node lib/training/cli.js kits                                  # every kit, loadout and limitation

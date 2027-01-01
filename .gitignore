@@ -6,3 +6,4 @@ yarn-error.log
 test-build/
 package-lock.json
 dist/
+kits.json

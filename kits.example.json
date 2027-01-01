@@ -1,0 +1,15 @@
+{
+  "disabled": [],
+  "kits": {
+    "mace": {
+      "name": "Tournament Mace",
+      "description": "Mace and wind charges with a healing potion instead of ender pearls.",
+      "hotbar": [
+        { "id": "mace", "count": 1, "enchants": [{ "id": "density", "level": 5 }, { "id": "wind_burst", "level": 2 }] },
+        { "id": "wind_charge", "count": 32 },
+        { "id": "golden_apple", "count": 16 },
+        { "id": "splash_potion", "count": 1, "potion": { "base": "strong_healing", "kind": "splash" } }
+      ]
+    }
+  }
+}
