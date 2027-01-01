@@ -11,7 +11,7 @@ combat rules of the Minecraft version the bot actually connected with.
 | **Verified Minecraft range** | 1.8.8 (protocol 47) … 26.1 (protocol 775) |
 | **Minecraft 26.4** | ❌ not reachable with current dependencies — see [COMPATIBILITY.md](COMPATIBILITY.md) |
 | **Runtime** | Node.js ≥ 22, mineflayer ≥ 4.20 |
-| **Tests** | 298 unit/integration tests, `node --test`, no network required |
+| **Tests** | 309 unit/integration tests, `node --test`, no network required |
 | **Skills trainer** | 13 drills, 13 opponents, 19 dashboard pages, XP/levels/achievements |
 | **Training world** | Minecraft Java **26.1** world + data pack, 17 arenas, 71 command blocks, generated and validated from this repo |
 

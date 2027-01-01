@@ -215,6 +215,8 @@ export class PvpTrainer {
   private routineRun: { routine: RoutineDefinition; index: number } | null = null;
   private readonly worldControl: WorldControl;
   private readonly drillFocus: Record<string, SkillTag[]>;
+  /** Registry swapped at runtime by the config website; wins over the constructor option. */
+  private registry: KitRegistry | null = null;
 
   constructor(options: TrainerOptions = {}) {
     this.options = options;
@@ -255,7 +257,29 @@ export class PvpTrainer {
 
   /** Kit registry this trainer resolves kit ids against. */
   get kits(): KitRegistry {
-    return this.options.kits ?? defaultKits();
+    return this.registry ?? this.options.kits ?? defaultKits();
+  }
+
+  /**
+   * Swap the whole catalogue (the config website saves a file, then hands the rebuilt registry here).
+   * The current selection is re-validated against the new catalogue instead of silently pointing at
+   * a kit that no longer exists.
+   */
+  useRegistry(registry: KitRegistry): void {
+    this.registry = registry;
+    const current = this.kitSelection;
+    this.kitSelection = null;
+    this.kitProblemText = null;
+    this.arena?.useKit(null);
+    this.options.opponent?.setKit?.(null);
+    if (!current) return;
+    const preset = this.kitAdaptive
+      ? 'adaptive'
+      : KIT_DIFFICULTIES.find((entry) => entry.level === this.kitLevel)?.id;
+    const applied = this.setKit(current, this.personalitySelection, preset);
+    if (!applied) {
+      this.kitProblemText = `kit "${current}" is not available in the new config${this.kitProblemText ? `: ${this.kitProblemText}` : ''}`;
+    }
   }
 
   /** Kit currently selected for the bot, or null. */

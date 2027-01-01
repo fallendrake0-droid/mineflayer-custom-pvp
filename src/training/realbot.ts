@@ -5,7 +5,7 @@ import { OpponentBrain, OpponentBehaviour, attackCooldownTicks, getOpponentProfi
 import { EmitterLike, ItemLike, StudentHandle, TrainableBot, TrainableBotEntity, TrainableEntity, Vec3Like } from './types';
 import { ATTACK_REACH, entityBox, measureAim, yawTo, pitchTo } from './geometry';
 import { KitBot } from '../kits/bots';
-import { defaultKits } from '../kits/registry';
+import { KitRegistry, defaultKits } from '../kits/registry';
 import { KitAction } from '../kits/strategies';
 
 /**
@@ -42,6 +42,8 @@ export interface LiveSetupOptions {
   personality?: string;
   /** Kit difficulty preset (see `KIT_DIFFICULTIES`). */
   kitDifficulty?: string;
+  /** Kit registry to use (config file overrides). Defaults to the built-in catalogue. */
+  kits?: KitRegistry;
 }
 
 export interface LiveSetup {
@@ -398,7 +400,7 @@ export class LiveOpponentController {
 export function createLiveTraining(bot: Bot, options: LiveSetupOptions): LiveSetup {
   const brain = new OpponentBrain(getOpponentProfile(options.profileId ?? 'intermediate'));
   const controller = new LiveOpponentController(bot, brain, options.student);
-  const kitRegistry = defaultKits();
+  const kitRegistry = options.kits ?? defaultKits();
   const kit =
     options.kitId && kitRegistry.get(options.kitId)
       ? new KitBot({

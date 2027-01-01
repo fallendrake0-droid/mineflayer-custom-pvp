@@ -123,7 +123,7 @@ separation is deliberate and documented in the world README shipped inside the z
 | `npm run build` | clean |
 | `npm run typecheck` | clean |
 | `npm run lint` | clean |
-| `npm test` | **298 / 298 passing**, 36 suites |
+| `npm test` | **309 / 309 passing**, 39 suites |
 | `npm pack --dry-run` | see the checklist in the final report |
 | `npm run world:validate` | 14/14 checks, 0 failures, 0 warnings |
 | `node lib/world/cli.js build` | 122 zip entries, ~89 kB, 0 failures |

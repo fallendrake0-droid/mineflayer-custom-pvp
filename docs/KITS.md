@@ -532,6 +532,48 @@ The first world release shipped nine kits (`starter`, `sword`, `shield`, `axe`, 
 
 ## Configuring kits without touching code
 
+### The config website (`/config`)
+
+Start the dashboard and open **`http://localhost:8699/config`** (the dashboard links to it from the
+*Kit selection* card). It edits one JSON file — `kits.json` in the working directory unless you pass
+`--kits <file>` to `dashboard` or `live`:
+
+```
+node lib/training/cli.js dashboard --kits ./kits.json
+node lib/training/cli.js live … --kit mace --kits ./kits.json --dashboard
+```
+
+The page has a kit list on the left (modified / disabled / invalid badges), the JSON editor in the
+middle and three panels on the right:
+
+* **Problems** — the registry's own verdict, not a second implementation: unknown kit ids, legacy ids
+  that would be ignored, unknown items/enchantments/effects, stack-size violations, slot overflow,
+  overrides of disabled kits. Errors are red, warnings amber.
+* **Preview** — the exact `clear` + `item replace` + `effect give` commands the server would run for
+  the selected kit, generated from the *edited* config (`kitCommandsFrom`), plus its limitations.
+* **Schema** — the field reference, so you do not have to read the source to write a kit.
+
+Buttons: **Validate** (re-run the checks), **Format** (pretty-print), **Insert template** (drop a
+correct skeleton for the selected kit into the editor), **Download** (`kits.json`), **Reload from
+disk**, **Reset** (empty config = built-in catalogue) and **Save & apply** (Ctrl/Cmd+S).
+
+Saving is two-step and safe: the file is only written when every kit validates, it is written
+atomically (temp file + rename), and then the running trainer swaps in the rebuilt registry —
+hot-reloading the sandbox, the live bot's controller and the dashboard list. A selection whose kit no
+longer exists is cleared with a visible reason instead of pointing at a ghost.
+
+| endpoint | method | behaviour |
+| --- | --- | --- |
+| `/config` | GET | the editor page |
+| `/api/config` | GET | `{ path, exists, text, report, catalogue }` |
+| `/api/config/validate` | POST | `{ text }` → the same report the registry produces |
+| `/api/config/preview` | POST | `{ text, kitId }` → commands + description + limitations (404 if the kit is disabled) |
+| `/api/config/template` | POST | `{ text, kitId }` → text with a starter override added |
+| `/api/config/save` | POST | `{ text, apply? }` → 400 with the report when invalid, else writes and (default) applies |
+| `/api/config/reset` | POST | writes `{}` and applies the built-in catalogue |
+
+### From code
+
 Pass a JSON file (or inline config) to `KitRegistry`:
 
 ```json
@@ -574,6 +616,14 @@ kits.list();               // validated, enabled kits
 kits.forArena('shieldbreak');
 kits.plan('netheriteMace'); // slot-by-slot placement (throws instead of returning a partial kit)
 kits.describe('pot');       // what the dashboard shows
+```
+
+The same file can be validated and written without the website:
+
+```ts
+import { buildRegistry, saveConfig } from './kits/config';
+const { report } = buildRegistry(text);   // { ok, problems, overridden, disabled, enabled }
+if (report.ok) saveConfig('./kits.json', text);
 ```
 
 ## Kit-aware bots
@@ -741,6 +791,7 @@ limitations, a `Select kit` button, a `Stage in arena` button (disabled offline,
 | --- | --- | --- |
 | `/api/kits` | GET | every kit, the selection, personalities, difficulties, registry problems |
 | `/api/kit` | POST | `{ kitId, personality?, difficulty? }` → 200 selected, 200 `{ cleared: true }` for `kitId: null`, 409 with the reason for a refused kit |
+| `/config` | GET | the kit config website (see above) |
 | `/api/start` | POST | accepts `kitId` and `personality` for that session |
 
 ## In-game install
@@ -758,7 +809,7 @@ limitations, a `Select kit` button, a `Stage in arena` button (disabled offline,
 ```
 npm run typecheck
 npm run lint
-npm test                  # 298 tests, 36 suites
+npm test                  # 309 tests, 39 suites
 npm run world:validate    # 14/14 checks, 2018 commands, 92 command blocks
 npm run world:build       # regenerates artifacts/empire-pvp-academy.zip
 node lib/training/cli.js kits

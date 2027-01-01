@@ -2,8 +2,14 @@ import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http
 import { networkInterfaces } from 'node:os';
 import { listDrills } from './drills';
 import { PvpTrainer } from './trainer';
+import { CONFIG_HTML } from './config-ui';
 import { DASHBOARD_HTML } from './ui';
 import { clampDifficulty } from './types';
+import { buildRegistry, readConfig, saveConfig, starterOverride } from '../kits/config';
+import { KitRegistry } from '../kits/registry';
+import { listKits } from '../kits/catalog';
+import type { KitDefinition } from '../kits/types';
+import { describeKit, kitCommandsFrom } from '../kits/validate';
 
 export interface DashboardServerOptions {
   trainer?: PvpTrainer;
@@ -14,13 +20,15 @@ export interface DashboardServerOptions {
   tickMs?: number;
   /** Start ticking the sandbox automatically while a drill runs. Default true. */
   autoTick?: boolean;
+  /** kit JSON file edited by the config website. Defaults to `kits.json` in the working directory. */
+  configPath?: string;
 }
 
 interface JsonBody {
   [key: string]: unknown;
 }
 
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = 1024 * 1024;
 
 /**
  * Local dashboard server.
@@ -41,6 +49,11 @@ export class TrainingDashboard {
     this.options = options;
     this.trainer = options.trainer ?? new PvpTrainer();
     this.tickMs = Math.max(10, options.tickMs ?? 50);
+  }
+
+  /** Absolute path of the kit config file the website edits. */
+  get configPath(): string {
+    return this.options.configPath ?? 'kits.json';
   }
 
   get url(): string | null {
@@ -102,6 +115,118 @@ export class TrainingDashboard {
     if (method === 'GET' && (path === '/' || path === '/index.html')) {
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       response.end(DASHBOARD_HTML);
+      return;
+    }
+
+    if (method === 'GET' && (path === '/config' || path === '/config.html')) {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      response.end(CONFIG_HTML);
+      return;
+    }
+
+    if (method === 'GET' && path === '/api/config') {
+      const { text, exists } = readConfig(this.configPath);
+      const build = buildRegistry(text);
+      this.sendJson(response, 200, {
+        path: this.configPath,
+        exists,
+        text,
+        report: build.report,
+        error: build.error,
+        catalogue: listKits().map((kit) => ({
+          id: kit.id,
+          name: kit.name,
+          category: kit.category,
+          difficulty: kit.difficulty,
+        })),
+        applied: { source: this.trainer.kits.source, kits: this.trainer.kits.ids() },
+      });
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/config/validate') {
+      const body = await this.readJson(request);
+      const build = buildRegistry(String(body.text ?? ''));
+      this.sendJson(response, 200, { report: build.report, error: build.error });
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/config/preview') {
+      const body = await this.readJson(request);
+      const build = buildRegistry(String(body.text ?? ''));
+      const kitId = String(body.kitId ?? '');
+      if (!build.registry) {
+        this.sendJson(response, 400, { error: build.error ?? 'invalid config', report: build.report });
+        return;
+      }
+      const kit: KitDefinition | null = build.registry.get(kitId);
+      if (!kit) {
+        this.sendJson(response, 404, { error: `kit "${kitId}" is unknown or disabled in this config`, report: build.report });
+        return;
+      }
+      let commands: string[] = [];
+      let detail: ReturnType<typeof describeKit> | null = null;
+      try {
+        commands = kitCommandsFrom(kit, '@s');
+        detail = describeKit(kit);
+      } catch (error) {
+        this.sendJson(response, 400, { error: (error as Error).message, report: build.report });
+        return;
+      }
+      this.sendJson(response, 200, { commands, detail, limitations: kit.limitations ?? null, report: build.report });
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/config/template') {
+      const body = await this.readJson(request);
+      try {
+        const text = starterOverride(String(body.kitId ?? ''), String(body.text ?? ''));
+        this.sendJson(response, 200, { text });
+      } catch (error) {
+        this.sendJson(response, 400, { error: (error as Error).message });
+      }
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/config/save') {
+      const body = await this.readJson(request);
+      const text = String(body.text ?? '');
+      const build = buildRegistry(text);
+      if (!build.report.ok || build.error) {
+        // Nothing is written while any kit in the file is invalid: a bad save must not replace a
+        // working config.
+        this.sendJson(response, 400, {
+          error: build.error ?? 'the config has errors and was not saved',
+          report: build.report,
+        });
+        return;
+      }
+      const written = saveConfig(this.configPath, text);
+      if (!written.ok) {
+        this.sendJson(response, 500, { error: written.error ?? 'cannot write the config', report: build.report });
+        return;
+      }
+      const applied = body.apply !== false;
+      if (applied && build.registry) this.trainer.useRegistry(build.registry);
+      this.sendJson(response, 200, {
+        saved: true,
+        path: this.configPath,
+        applied,
+        report: build.report,
+        kits: this.trainer.kits.ids(),
+      });
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/config/reset') {
+      const text = '{}\n';
+      const written = saveConfig(this.configPath, text);
+      if (!written.ok) {
+        this.sendJson(response, 500, { error: written.error ?? 'cannot write the config' });
+        return;
+      }
+      this.trainer.useRegistry(new KitRegistry());
+      this.sendJson(response, 200, { text, path: this.configPath, report: buildRegistry(text).report });
       return;
     }
 

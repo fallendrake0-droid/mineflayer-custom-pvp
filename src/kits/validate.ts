@@ -291,6 +291,11 @@ export function itemStackCommandPart(item: ItemSpec): string {
 export function kitCommands(kitId: string, target = '@s'): string[] {
   const kit = KITS[resolveKitId(kitId) ?? kitId];
   if (!kit) throw new Error(`unknown kit "${kitId}"`);
+  return kitCommandsFrom(kit, target);
+}
+
+/** Same as {@link kitCommands}, for a kit definition that did not come from the catalogue (config overrides). */
+export function kitCommandsFrom(kit: KitDefinition, target = '@s'): string[] {
   const plan = planKit(kit);
   const errors = validateKit(kit).filter((issue) => issue.severity === 'error');
   if (errors.length) {

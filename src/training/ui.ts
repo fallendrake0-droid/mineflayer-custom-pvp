@@ -480,7 +480,8 @@ export const DASHBOARD_HTML = String.raw`<!doctype html>
         el('div', { class: 'meta', text: selected ? 'Selected: ' + selected + ' — the bot uses this kit\'s strategy.' : 'No kit selected: the bot uses its default loadout.' }),
         bot.kitProblem ? el('div', { class: 'meta', text: 'Problem: ' + bot.kitProblem }) : null,
         el('div', { class: 'row' }, [
-          el('button', { text: 'Clear selection', onclick: function () { select(null, null, null); } })
+          el('button', { text: 'Clear selection', onclick: function () { select(null, null, null); } }),
+          el('a', { class: 'pill', href: '/config', text: 'Edit kits →' })
         ]),
         el('h4', { text: 'Personality' }),
         personalityRow,

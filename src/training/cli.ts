@@ -7,7 +7,7 @@ import { listDrills } from './drills';
 import { DIFFICULTY_LABELS, clampDifficulty } from './types';
 import { connect } from 'node:net';
 import { WorldControl, mineflayerWorldSink } from './world';
-import { defaultKits } from '../kits/registry';
+import { KitRegistry, defaultKits } from '../kits/registry';
 
 interface ParsedArgs {
   command: string;
@@ -44,12 +44,15 @@ function str(value: string | boolean | undefined): string | undefined {
 
 async function runDashboard(flags: Record<string, string | boolean>): Promise<void> {
   const store = new TrainingStore({ file: str(flags.store) });
-  const trainer = new PvpTrainer({ store });
+  const kitsPath = str(flags.kits);
+  const kits = kitsPath ? new KitRegistry({ file: kitsPath }) : undefined;
+  const trainer = new PvpTrainer({ store, kits });
   const dashboard = new TrainingDashboard({
     trainer,
     port: num(flags.port, 8699),
     host: str(flags.host) ?? '0.0.0.0',
     tickMs: num(flags.tick, 50),
+    configPath: kitsPath,
   });
   const { url } = await dashboard.start();
   const overview = trainer.overview();
@@ -58,6 +61,7 @@ async function runDashboard(flags: Record<string, string | boolean>): Promise<vo
   console.log(`  storage   : ${store.file}`);
   console.log(`  progress  : level ${overview.level.level}, ${overview.sessions} sessions, ${overview.totalMinutes} min trained`);
   console.log(`  mode      : sandbox (simulated learner). Use "live" for a real server.`);
+  console.log(`  kit config: ${dashboard.configPath} (edit at ${url}/config)`);
   const shutdown = async (): Promise<void> => {
     await dashboard.stop();
     process.exit(0);
@@ -123,12 +127,14 @@ async function runLive(flags: Record<string, string | boolean>): Promise<void> {
     auth: (str(flags.auth) as 'offline' | 'microsoft' | undefined) ?? 'offline',
     version: version && version !== 'auto' ? version : undefined,
   });
+  const liveKits = str(flags.kits) ? new KitRegistry({ file: str(flags.kits)! }) : undefined;
   const setup = createLiveTraining(bot, {
     student,
     profileId: str(flags.profile) ?? 'intermediate',
     kitId: str(flags.kit) ?? undefined,
     personality: str(flags.personality) ?? undefined,
     kitDifficulty: str(flags.kitDifficulty) ?? undefined,
+    kits: liveKits,
   });
   // The bot doubles as the world-command sink: it must be operator for /function to be accepted.
   // `--no-world` detaches it (useful on servers where the bot has no permissions).
@@ -159,6 +165,7 @@ async function runLive(flags: Record<string, string | boolean>): Promise<void> {
       opponent: true,
     },
     world,
+    kits: liveKits,
     stageArena: flags.stage === true,
     kitId: str(flags.kit) ?? undefined,
     personality: str(flags.personality) ?? undefined,
@@ -187,7 +194,12 @@ async function runLive(flags: Record<string, string | boolean>): Promise<void> {
   bot.on('kicked', (reason: unknown) => console.error('[trainer] kicked:', JSON.stringify(reason)));
 
   if (flags.dashboard === true) {
-    const dashboard = new TrainingDashboard({ trainer, port: num(flags.dashPort, 8699), autoTick: false });
+    const dashboard = new TrainingDashboard({
+      trainer,
+      port: num(flags.dashPort, 8699),
+      autoTick: false,
+      configPath: str(flags.kits),
+    });
     const { url } = await dashboard.start();
     console.log(`[trainer] dashboard: ${url}`);
   }
@@ -257,11 +269,11 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     case 'help':
     case '--help':
       console.log('Commands:');
-      console.log('  dashboard [--port 8699] [--host 0.0.0.0] [--store file] [--tick 50]');
+      console.log('  dashboard [--port 8699] [--host 0.0.0.0] [--store file] [--tick 50] [--kits kits.json]');
       console.log('  live --username <bot> --student <player> [--host 127.0.0.1] [--port 25565]');
       console.log('       [--auth offline|microsoft] [--version 26.1] [--profile intermediate] [--difficulty 1-5]');
       console.log('       [--minecart] [--terrain] [--stage] [--no-world] [--dashboard] [--dashPort 8699]');
-      console.log('       [--kit netheriteMace] [--personality aggressive] [--kitDifficulty expert]');
+      console.log('       [--kit netheriteMace] [--personality aggressive] [--kitDifficulty expert] [--kits kits.json]');
       console.log('  kits                       list every kit, its loadout and its limitations');
       console.log('  drills | summary [--store file]');
       console.log('');
